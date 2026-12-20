@@ -1,0 +1,150 @@
+using System.Net.Http.Headers;
+using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using LLMBudgetTracker.Core.Models;
+
+namespace LLMBudgetTracker.Core.Services;
+
+public enum UpdateCheckErrorCode
+{
+    InvalidUrl,
+    InvalidResponse,
+    HttpStatus,
+    InvalidRelease
+}
+
+public sealed class UpdateCheckException : Exception
+{
+    public UpdateCheckErrorCode Code { get; }
+    public int? StatusCode { get; }
+
+    public UpdateCheckException(UpdateCheckErrorCode code, int? statusCode = null)
+        : base(code switch
+        {
+            UpdateCheckErrorCode.HttpStatus => $"Update check returned HTTP {statusCode}",
+            _ => $"Update check failed ({code})"
+        })
+    {
+        Code = code;
+        StatusCode = statusCode;
+    }
+}
+
+public sealed class UpdateChecker : IUpdateChecking, IDisposable
+{
+    public const string DefaultLatestReleaseUrl =
+        "https://api.github.com/repos/ilja82/llm-budget-tracker/releases/latest";
+
+    public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
+
+    public static string AppVersion
+    {
+        get
+        {
+            var entry = Assembly.GetEntryAssembly() ?? Assembly.GetExecutingAssembly();
+            var info = entry.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+            if (!string.IsNullOrWhiteSpace(info))
+            {
+                var plusIdx = info.IndexOf('+');
+                return plusIdx >= 0 ? info[..plusIdx] : info;
+            }
+
+            var ver = entry.GetName().Version;
+            return ver is null ? "0.0.0" : $"{ver.Major}.{ver.Minor}.{ver.Build}";
+        }
+    }
+
+    private readonly HttpClient _httpClient;
+    private readonly bool _ownsClient;
+    private readonly string _releaseUrl;
+    private readonly string _userAgent;
+
+    public UpdateChecker(
+        string? version = null,
+        string releaseUrl = DefaultLatestReleaseUrl,
+        HttpClient? httpClient = null)
+    {
+        _releaseUrl = releaseUrl;
+        _userAgent = $"LLMBudgetTracker/{version ?? AppVersion}";
+        if (httpClient is not null)
+        {
+            _httpClient = httpClient;
+            _ownsClient = false;
+        }
+        else
+        {
+            var handler = new SocketsHttpHandler
+            {
+                UseCookies = false,
+                AllowAutoRedirect = true
+            };
+            _httpClient = new HttpClient(handler)
+            {
+                Timeout = RequestTimeout
+            };
+            _ownsClient = true;
+        }
+    }
+
+    public HttpRequestMessage MakeRequest()
+    {
+        if (!Uri.TryCreate(_releaseUrl, UriKind.Absolute, out var uri))
+        {
+            throw new UpdateCheckException(UpdateCheckErrorCode.InvalidUrl);
+        }
+
+        var request = new HttpRequestMessage(HttpMethod.Get, uri);
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
+        request.Headers.TryAddWithoutValidation("User-Agent", _userAgent);
+        request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true, NoStore = true };
+        return request;
+    }
+
+    public async Task<ReleaseInfo> FetchLatestReleaseAsync(CancellationToken cancellationToken = default)
+    {
+        using var request = MakeRequest();
+        using var response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        var statusCode = (int)response.StatusCode;
+        if (statusCode != 200)
+        {
+            throw new UpdateCheckException(UpdateCheckErrorCode.HttpStatus, statusCode);
+        }
+
+        var data = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+        return DecodeRelease(data);
+    }
+
+    public static ReleaseInfo DecodeRelease(byte[] data)
+    {
+        GitHubReleasePayload? payload;
+        try
+        {
+            payload = JsonSerializer.Deserialize<GitHubReleasePayload>(data);
+        }
+        catch
+        {
+            throw new UpdateCheckException(UpdateCheckErrorCode.InvalidRelease);
+        }
+
+        if (payload?.TagName is null || payload.PublishedAt is null)
+        {
+            throw new UpdateCheckException(UpdateCheckErrorCode.InvalidRelease);
+        }
+
+        return UpdatePolicy.Release(payload.TagName, payload.PublishedAt)
+            ?? throw new UpdateCheckException(UpdateCheckErrorCode.InvalidRelease);
+    }
+
+    public void Dispose()
+    {
+        if (_ownsClient)
+        {
+            _httpClient.Dispose();
+        }
+    }
+
+    private sealed record GitHubReleasePayload(
+        [property: JsonPropertyName("tag_name")] string? TagName,
+        [property: JsonPropertyName("published_at")] string? PublishedAt);
+}

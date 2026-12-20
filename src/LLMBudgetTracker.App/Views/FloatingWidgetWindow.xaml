@@ -1,0 +1,71 @@
+<Window x:Class="LLMBudgetTracker.App.Views.FloatingWidgetWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="LLM Budget Widget"
+        Width="136"
+        Height="34"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        Topmost="True">
+    <Border x:Name="RootBorder"
+            CornerRadius="10"
+            BorderThickness="1"
+            BorderBrush="#55888888"
+            Background="#E61E1E1E"
+            Padding="8,4"
+            ToolTipService.InitialShowDelay="350"
+            ToolTipService.ShowDuration="15000"
+            MouseLeftButtonDown="OnMouseLeftButtonDown"
+            MouseRightButtonUp="OnMouseRightButtonUp">
+        <Border.ToolTip>
+            <ToolTip Padding="10,7">
+                <StackPanel MaxWidth="320">
+                    <TextBlock x:Name="TooltipTitleText"
+                               FontWeight="SemiBold"
+                               FontSize="12.5"
+                               Margin="0,0,0,4" />
+                    <TextBlock x:Name="TooltipBodyText"
+                               FontSize="12"
+                               LineHeight="17"
+                               TextWrapping="Wrap"
+                               Opacity="0.85" />
+                </StackPanel>
+            </ToolTip>
+        </Border.ToolTip>
+        <Grid x:Name="WidgetContent">
+            <!-- Bar / Line track -->
+            <Border x:Name="ProgressTrack"
+                    CornerRadius="6"
+                    Background="#33FFFFFF"
+                    Visibility="Collapsed" />
+            <Border x:Name="ProgressFill"
+                    HorizontalAlignment="Left"
+                    CornerRadius="6"
+                    Background="#22C55E"
+                    Opacity="0.82"
+                    Visibility="Collapsed" />
+
+            <!-- Content row -->
+            <StackPanel Orientation="Horizontal"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center">
+                <Ellipse x:Name="StatusDot"
+                         Width="9"
+                         Height="9"
+                         Margin="0,0,6,0"
+                         Fill="#22C55E"
+                         Visibility="Collapsed" />
+                <TextBlock x:Name="BudgetLabel"
+                           Text="$--"
+                           FontFamily="Cascadia Mono, Consolas, Segoe UI"
+                           FontWeight="SemiBold"
+                           FontSize="13"
+                           Foreground="White"
+                           VerticalAlignment="Center" />
+            </StackPanel>
+        </Grid>
+    </Border>
+</Window>

@@ -1,0 +1,99 @@
+<Window x:Class="LLMBudgetTracker.App.Views.DashboardWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:lvc="clr-namespace:LiveChartsCore.SkiaSharpView.WPF;assembly=LiveChartsCore.SkiaSharpView.WPF"
+        Title="Dashboard — LLM Budget Tracker"
+        Width="760"
+        Height="600"
+        MinWidth="580"
+        MinHeight="440">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Top Toolbar -->
+        <Border Grid.Row="0"
+                Padding="16,10"
+                BorderThickness="0,0,0,1"
+                BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="Range:" VerticalAlignment="Center" Margin="0,0,8,0" Opacity="0.75" />
+                    <ComboBox x:Name="RangeCombo"
+                              Width="150"
+                              SelectionChanged="OnRangeChanged" />
+                </StackPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock x:Name="RangeTotalText"
+                               VerticalAlignment="Center"
+                               FontWeight="SemiBold"
+                               Margin="0,0,12,0" />
+                    <Button Content="Export CSV..."
+                            Padding="12,5"
+                            Click="OnExportCsvClick" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Tabs -->
+        <TabControl Grid.Row="1" Margin="8">
+            <TabItem Header="Statistics &amp; Charts">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="12">
+                        <TextBlock x:Name="StatsEmptyText"
+                                   Text="No daily spend data for this range"
+                                   HorizontalAlignment="Center"
+                                   Margin="0,40"
+                                   Opacity="0.65"
+                                   Visibility="Collapsed" />
+
+                        <StackPanel x:Name="StatsContentPanel">
+                            <!-- KPI Grid -->
+                            <UniformGrid x:Name="KpiGrid" Columns="4" Margin="0,0,0,12" />
+
+                            <!-- Daily Tokens -->
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
+                                <StackPanel>
+                                    <TextBlock Text="Daily tokens" FontWeight="SemiBold" FontSize="13.5" Margin="0,0,0,8" />
+                                    <lvc:CartesianChart x:Name="TokensChart" Height="175" TooltipPosition="Top" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Daily Requests -->
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
+                                <StackPanel>
+                                    <TextBlock Text="Daily requests" FontWeight="SemiBold" FontSize="13.5" Margin="0,0,0,8" />
+                                    <lvc:CartesianChart x:Name="RequestsChart" Height="175" TooltipPosition="Top" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Spend Share by Model -->
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
+                                <StackPanel>
+                                    <TextBlock Text="Spend share by model" FontWeight="SemiBold" FontSize="13.5" Margin="0,0,0,8" />
+                                    <StackPanel x:Name="ModelSharePanel" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Spend by Weekday -->
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel>
+                                    <TextBlock Text="Spend by weekday" FontWeight="SemiBold" FontSize="13.5" Margin="0,0,0,8" />
+                                    <lvc:CartesianChart x:Name="WeekdayChart" Height="175" TooltipPosition="Top" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <TabItem Header="Daily Costs">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel x:Name="DailyCostsPanel" Margin="12" />
+                </ScrollViewer>
+            </TabItem>
+        </TabControl>
+    </Grid>
+</Window>

@@ -1,0 +1,31 @@
+## .NET / Visual Studio / Rider
+bin/
+obj/
+out/
+publish/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+.vs/
+.idea/
+TestResults/
+coverage/
+*.trx
+*.coverage
+*.coveragexml
+*.nupkg
+*.snupkg
+project.lock.json
+project.fragment.lock.json
+artifacts/
+
+## Inno Setup
+installer/Output/
+*.exe
+!installer/tools/*.exe
+
+## OS
+Thumbs.db
+Desktop.ini
+.DS_Store

@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-test-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "9.0.x"
+      - name: Restore
+        run: dotnet restore LLMBudgetTracker.sln
+      - name: Build (Release)
+        run: dotnet build LLMBudgetTracker.sln --configuration Release --no-restore
+      - name: Test
+        run: dotnet test tests/LLMBudgetTracker.Tests/LLMBudgetTracker.Tests.csproj --configuration Release --no-build --verbosity normal
+
+  test-core-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "9.0.x"
+      - name: Test Core
+        run: dotnet test tests/LLMBudgetTracker.Tests/LLMBudgetTracker.Tests.csproj --configuration Release
+      - name: Cross-compile WPF check
+        run: dotnet build src/LLMBudgetTracker.App/LLMBudgetTracker.App.csproj --configuration Release -p:EnableWindowsTargeting=true

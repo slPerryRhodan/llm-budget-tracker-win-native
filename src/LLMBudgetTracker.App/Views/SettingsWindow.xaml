@@ -1,0 +1,212 @@
+<Window x:Class="LLMBudgetTracker.App.Views.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Settings — LLM Budget Tracker"
+        Width="520"
+        Height="640"
+        MinWidth="480"
+        MinHeight="500"
+        WindowStartupLocation="CenterScreen">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="16">
+            <!-- Connection Section -->
+            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
+                <Expander x:Name="ConnectionExpander" IsExpanded="True">
+                    <Expander.Header>
+                        <DockPanel Width="440">
+                            <TextBlock DockPanel.Dock="Left" Text="Connection" FontWeight="SemiBold" FontSize="13.5" />
+                            <TextBlock x:Name="ConnectionSummaryText"
+                                       DockPanel.Dock="Right"
+                                       FontSize="12"
+                                       Opacity="0.7"
+                                       VerticalAlignment="Center" />
+                        </DockPanel>
+                    </Expander.Header>
+                    <StackPanel Margin="0,10,0,0">
+                        <TextBlock Text="LiteLLM Proxy URL" FontSize="12" Margin="0,0,0,4" />
+                        <TextBox x:Name="ProxyUrlBox"
+                                 TextChanged="OnConnectionInputChanged"
+                                 Margin="0,0,0,4" />
+                        <TextBlock x:Name="UrlValidationText"
+                                   FontSize="11.5"
+                                   Foreground="#EF4444"
+                                   Visibility="Collapsed"
+                                   Margin="0,0,0,6"
+                                   TextWrapping="Wrap" />
+
+                        <TextBlock Text="API Key" FontSize="12" Margin="0,6,0,4" />
+                        <PasswordBox x:Name="ApiKeyBox"
+                                     PasswordChanged="OnConnectionInputChanged"
+                                     Margin="0,0,0,4" />
+                        <TextBlock x:Name="SavedKeyHintText"
+                                   Text="Leave the API key empty to keep using the saved key."
+                                   FontSize="11.5"
+                                   Opacity="0.7"
+                                   Visibility="Collapsed"
+                                   Margin="0,0,0,6" />
+
+                        <Border x:Name="CredentialNoticeBorder"
+                                CornerRadius="6"
+                                Padding="8"
+                                Background="#1A888888"
+                                Margin="0,4,0,10">
+                            <TextBlock Text="Your API key is securely stored in Windows Credential Manager (local device, current user scope) and is never written in plaintext to disk."
+                                       FontSize="11.5"
+                                       Opacity="0.8"
+                                       TextWrapping="Wrap" />
+                        </Border>
+
+                        <DockPanel>
+                            <TextBlock x:Name="ConnectionStatusText"
+                                       DockPanel.Dock="Left"
+                                       VerticalAlignment="Center"
+                                       FontSize="12"
+                                       TextWrapping="Wrap"
+                                       MaxWidth="240" />
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button x:Name="TestConnectionButton"
+                                        Content="Test Connection"
+                                        Padding="10,5"
+                                        Margin="0,0,8,0"
+                                        Click="OnTestConnectionClick" />
+                                <Button x:Name="SaveConnectionButton"
+                                        Content="Save"
+                                        Padding="14,5"
+                                        Click="OnSaveConnectionClick" />
+                            </StackPanel>
+                        </DockPanel>
+                    </StackPanel>
+                </Expander>
+            </Border>
+
+            <!-- General Section -->
+            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
+                <StackPanel>
+                    <TextBlock Text="General" FontWeight="SemiBold" FontSize="13.5" Margin="0,0,0,10" />
+
+                    <CheckBox x:Name="AutoStartCheckBox"
+                              Content="Launch at Login"
+                              Margin="0,0,0,4"
+                              Click="OnAutoStartClick" />
+                    <TextBlock x:Name="AutoStartErrorText"
+                               FontSize="11.5"
+                               Foreground="#EF4444"
+                               Visibility="Collapsed"
+                               Margin="0,0,0,6" />
+
+                    <CheckBox x:Name="CheckUpdatesCheckBox"
+                              Content="Check for Updates (every 12 hours via GitHub Releases)"
+                              Margin="0,4,0,6"
+                              Click="OnCheckUpdatesClick" />
+
+                    <CheckBox x:Name="DailyActivityCheckBox"
+                              Content="Show Daily Activity charts and details"
+                              Margin="0,0,0,10"
+                              Click="OnDailyActivityClick" />
+
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Left" Text="Auto-refresh interval" VerticalAlignment="Center" />
+                        <ComboBox x:Name="RefreshIntervalCombo"
+                                  DockPanel.Dock="Right"
+                                  Width="150"
+                                  SelectionChanged="OnRefreshIntervalChanged" />
+                    </DockPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Display Section -->
+            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
+                <StackPanel>
+                    <TextBlock Text="Display &amp; Taskbar" FontWeight="SemiBold" FontSize="13.5" Margin="0,0,0,10" />
+
+                    <DockPanel Margin="0,0,0,8">
+                        <TextBlock DockPanel.Dock="Left" Text="Status Display Mode" VerticalAlignment="Center" />
+                        <ComboBox x:Name="DisplayModeCombo"
+                                  DockPanel.Dock="Right"
+                                  Width="180"
+                                  SelectionChanged="OnDisplayChanged" />
+                    </DockPanel>
+
+                    <DockPanel Margin="0,0,0,8">
+                        <TextBlock DockPanel.Dock="Left" Text="Indicator Style" VerticalAlignment="Center" />
+                        <ComboBox x:Name="IndicatorStyleCombo"
+                                  DockPanel.Dock="Right"
+                                  Width="180"
+                                  SelectionChanged="OnDisplayChanged" />
+                    </DockPanel>
+
+                    <DockPanel x:Name="LinePositionRow" Margin="0,0,0,8" Visibility="Collapsed">
+                        <TextBlock DockPanel.Dock="Left" Text="Line Position" VerticalAlignment="Center" />
+                        <ComboBox x:Name="LinePositionCombo"
+                                  DockPanel.Dock="Right"
+                                  Width="180"
+                                  SelectionChanged="OnDisplayChanged" />
+                    </DockPanel>
+
+                    <CheckBox x:Name="ShowRemainingCheckBox"
+                              Content="Show remaining instead of used"
+                              Margin="0,4,0,2"
+                              Click="OnShowRemainingClick" />
+                    <TextBlock Text="The tray icon and floating widget show the remaining budget while the popover headline shows the spent amount."
+                               FontSize="11.5"
+                               Opacity="0.65"
+                               TextWrapping="Wrap"
+                               Margin="0,0,0,10" />
+
+                    <CheckBox x:Name="FloatingWidgetCheckBox"
+                              Content="Show Floating Mini Progress Bar Widget (always on top)"
+                              Margin="0,2,0,0"
+                              Click="OnFloatingWidgetClick" />
+                </StackPanel>
+            </Border>
+
+            <!-- Advanced / Developer Mode Section (hidden until unlocked) -->
+            <Border x:Name="AdvancedSectionBorder"
+                    Style="{StaticResource CardBorderStyle}"
+                    Visibility="Collapsed"
+                    Margin="0,0,0,12">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Left">
+                        <TextBlock Text="Advanced" FontWeight="SemiBold" FontSize="13.5" />
+                        <TextBlock Text="Synthetic test data simulator, API request log, and reset controls."
+                                   FontSize="11.5"
+                                   Opacity="0.7" />
+                    </StackPanel>
+                    <Button DockPanel.Dock="Right"
+                            Content="Developer Mode..."
+                            VerticalAlignment="Center"
+                            Padding="10,5"
+                            Click="OnOpenDevModeClick" />
+                </DockPanel>
+            </Border>
+
+            <!-- Reset Section -->
+            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Left">
+                        <TextBlock Text="Reset App" FontWeight="SemiBold" FontSize="13.5" />
+                        <TextBlock Text="Erases saved settings, cached data, and the stored API key, then relaunches."
+                                   FontSize="11.5"
+                                   Opacity="0.7"
+                                   TextWrapping="Wrap"
+                                   MaxWidth="320" />
+                    </StackPanel>
+                    <Button DockPanel.Dock="Right"
+                            Content="Reset Everything"
+                            VerticalAlignment="Center"
+                            Padding="10,5"
+                            Click="OnResetAppClick" />
+                </DockPanel>
+            </Border>
+
+            <!-- Version Footer (tap 7x in DEBUG to toggle Dev Mode) -->
+            <TextBlock x:Name="VersionFooterText"
+                       HorizontalAlignment="Center"
+                       FontSize="11"
+                       Opacity="0.55"
+                       Margin="0,4,0,8"
+                       Cursor="Hand"
+                       MouseLeftButtonUp="OnVersionFooterClick" />
+        </StackPanel>
+    </ScrollViewer>
+</Window>

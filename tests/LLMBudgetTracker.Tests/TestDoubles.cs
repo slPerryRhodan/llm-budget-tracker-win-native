@@ -140,3 +140,44 @@ internal sealed class FakeUpdateChecker : IUpdateChecking
         return await Handler(cancellationToken).ConfigureAwait(false);
     }
 }
+
+internal sealed class FakeAntigravityCliClient : IAntigravityCliClient
+{
+    public string? DetectedPath { get; set; } = @"C:\tools\agy.exe";
+    public string? ActiveModel { get; set; } = "Gemini Neon (High)";
+    public Func<string?, CancellationToken, Task<AntigravityCliUsageResult>>? UsageHandler { get; set; }
+    public Func<string?, CancellationToken, Task<IReadOnlyList<AntigravityModelVariant>>>? ModelsHandler { get; set; }
+    public int UsageCalls { get; private set; }
+    public int ModelsCalls { get; private set; }
+
+    public string? DetectCliPath(string? customPath = null) =>
+        !string.IsNullOrWhiteSpace(customPath) ? customPath : DetectedPath;
+
+    public async Task<AntigravityCliUsageResult> FetchUsageAsync(
+        string? customCliPath = null,
+        CancellationToken cancellationToken = default)
+    {
+        UsageCalls++;
+        if (UsageHandler is null) throw new FileNotFoundException("agy not configured in fake.");
+        return await UsageHandler(customCliPath, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<AntigravityModelVariant>> FetchModelsAsync(
+        string? customCliPath = null,
+        CancellationToken cancellationToken = default)
+    {
+        ModelsCalls++;
+        if (ModelsHandler is null) return [];
+        return await ModelsHandler(customCliPath, cancellationToken).ConfigureAwait(false);
+    }
+
+    public string? ReadActiveModelSetting() => ActiveModel;
+}
+
+internal sealed class FakeNotificationService : INotificationService
+{
+    public List<(string Title, string Message, bool IsWarning)> Sent { get; } = [];
+
+    public void Show(string title, string message, bool isWarning = false) =>
+        Sent.Add((title, message, isWarning));
+}

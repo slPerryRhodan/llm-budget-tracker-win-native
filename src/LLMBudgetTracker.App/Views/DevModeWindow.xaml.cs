@@ -11,13 +11,18 @@ namespace LLMBudgetTracker.App.Views;
 public partial class DevModeWindow : Window
 {
     private readonly BudgetViewModel _viewModel;
+    private readonly AntigravityViewModel _antigravityViewModel;
     private readonly IClipboardService _clipboard;
     private ApiRequestLog? _selectedLog;
 
-    public DevModeWindow(BudgetViewModel viewModel, IClipboardService clipboard)
+    public DevModeWindow(
+        BudgetViewModel viewModel,
+        AntigravityViewModel antigravityViewModel,
+        IClipboardService clipboard)
     {
         InitializeComponent();
         _viewModel = viewModel;
+        _antigravityViewModel = antigravityViewModel;
         _clipboard = clipboard;
 
         LoadFields();
@@ -37,6 +42,13 @@ public partial class DevModeWindow : Window
         TotalDaysBox.Text = dev.TotalDays.ToString(CultureInfo.InvariantCulture);
         DaysRemainingBox.IsEnabled = dev.HasReset;
         TotalDaysBox.IsEnabled = dev.HasReset;
+
+        AgGemini5hBox.Text = dev.AgGemini5hRemainingPct.ToString("F0", CultureInfo.InvariantCulture);
+        AgGeminiWeeklyBox.Text = dev.AgGeminiWeeklyRemainingPct.ToString("F0", CultureInfo.InvariantCulture);
+        Ag3p5hBox.Text = dev.AgThirdParty5hRemainingPct.ToString("F0", CultureInfo.InvariantCulture);
+        Ag3pWeeklyBox.Text = dev.AgThirdPartyWeeklyRemainingPct.ToString("F0", CultureInfo.InvariantCulture);
+        Ag5hResetBox.Text = dev.AgGemini5hResetHours.ToString("F1", CultureInfo.InvariantCulture);
+        AgWeeklyResetBox.Text = dev.AgGeminiWeeklyResetDays.ToString("F1", CultureInfo.InvariantCulture);
     }
 
     private void OnDevValueChanged(object sender, RoutedEventArgs e)
@@ -74,12 +86,42 @@ public partial class DevModeWindow : Window
             dev.TotalDays = Math.Max(1, totalDays);
         }
 
+        if (double.TryParse(AgGemini5hBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var ag5h))
+        {
+            dev.AgGemini5hRemainingPct = ag5h;
+        }
+
+        if (double.TryParse(AgGeminiWeeklyBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var agWk))
+        {
+            dev.AgGeminiWeeklyRemainingPct = agWk;
+        }
+
+        if (double.TryParse(Ag3p5hBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var ag3p5h))
+        {
+            dev.AgThirdParty5hRemainingPct = ag3p5h;
+        }
+
+        if (double.TryParse(Ag3pWeeklyBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var ag3pWk))
+        {
+            dev.AgThirdPartyWeeklyRemainingPct = ag3pWk;
+        }
+
+        if (double.TryParse(Ag5hResetBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var ag5hReset))
+        {
+            dev.AgGemini5hResetHours = ag5hReset;
+        }
+
+        if (double.TryParse(AgWeeklyResetBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var agWkReset))
+        {
+            dev.AgGeminiWeeklyResetDays = agWkReset;
+        }
+
         if (wasEnabled != dev.IsEnabled)
         {
             _viewModel.ClearDailyActivityData();
         }
 
-        _ = _viewModel.RefreshAsync();
+        _ = _viewModel.RefreshAllAsync();
     }
 
     private void RefreshLogList()

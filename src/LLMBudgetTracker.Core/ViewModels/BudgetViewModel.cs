@@ -24,6 +24,12 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
     private bool _dailyActivityEnabled;
     private bool _showRemaining;
     private bool _floatingWidgetEnabled;
+    private bool _floatingWidgetTopmost;
+    private double _floatingWidgetOpacity;
+    private bool _liteLLMEnabled;
+    private ProviderKind _activeProviderTab;
+    private IReadOnlySet<string> _floatingWidgetMetrics;
+    private Func<CancellationToken, Task>? _secondaryRefreshCallback;
 
     private BudgetInfo? _budgetInfo;
     private BudgetInfo? _sharedTeamBudget;
@@ -72,13 +78,18 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
 
         _endpointUrl = _settings.GetString(StorageKeys.App.EndpointUrl) ?? "";
         var storedInterval = _settings.GetInt(StorageKeys.App.UpdateIntervalMinutes) ?? 0;
-        _updateIntervalMinutes = storedInterval > 0 ? storedInterval : 60;
+        _updateIntervalMinutes = storedInterval > 0 ? storedInterval : 15;
         _displayMode = MenuBarDisplayModeExtensions.ParseDisplayMode(_settings.GetString(StorageKeys.App.DisplayMode));
         _iconStyle = MenuBarIconStyleExtensions.Load(_settings);
         _linePosition = MenuBarLinePositionExtensions.Load(_settings);
         _dailyActivityEnabled = _settings.GetBool(StorageKeys.App.DailyActivityEnabled) ?? false;
         _showRemaining = StorageKeys.LoadShowRemaining(_settings);
         _floatingWidgetEnabled = _settings.GetBool(StorageKeys.App.FloatingWidgetEnabled) ?? false;
+        _floatingWidgetTopmost = _settings.GetBool(StorageKeys.App.FloatingWidgetTopmost) ?? true;
+        _floatingWidgetOpacity = Math.Clamp(_settings.GetDouble(StorageKeys.App.FloatingWidgetOpacity) ?? 0.80, 0.0, 1.0);
+        _liteLLMEnabled = _settings.GetBool(StorageKeys.App.LiteLLMEnabled) ?? true;
+        _activeProviderTab = ProviderKindExtensions.Parse(_settings.GetString(StorageKeys.App.ActiveProviderTab));
+        _floatingWidgetMetrics = ParseFloatingMetrics(_settings.GetString(StorageKeys.App.FloatingWidgetMetrics));
 
         if (_dailyActivityEnabled && !DevMode.IsEnabled)
         {
@@ -195,6 +206,127 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
                 _settings.SetBool(StorageKeys.App.FloatingWidgetEnabled, value);
             }
         }
+    }
+
+    public bool FloatingWidgetTopmost
+    {
+        get => _floatingWidgetTopmost;
+        set
+        {
+            if (SetProperty(ref _floatingWidgetTopmost, value))
+            {
+                _settings.SetBool(StorageKeys.App.FloatingWidgetTopmost, value);
+            }
+        }
+    }
+
+    public double FloatingWidgetOpacity
+    {
+        get => _floatingWidgetOpacity;
+        set
+        {
+            var clamped = Math.Clamp(value, 0.0, 1.0);
+            if (SetProperty(ref _floatingWidgetOpacity, clamped))
+            {
+                _settings.SetDouble(StorageKeys.App.FloatingWidgetOpacity, clamped);
+            }
+        }
+    }
+
+    public bool LiteLLMEnabled
+    {
+        get => _liteLLMEnabled;
+        set
+        {
+            if (SetProperty(ref _liteLLMEnabled, value))
+            {
+                _settings.SetBool(StorageKeys.App.LiteLLMEnabled, value);
+                if (!value)
+                {
+                    ClearNotConfigured();
+                }
+                NotifyDisplayComputedProperties();
+            }
+        }
+    }
+
+    public ProviderKind ActiveProviderTab
+    {
+        get => _activeProviderTab;
+        set
+        {
+            if (SetProperty(ref _activeProviderTab, value))
+            {
+                _settings.SetString(StorageKeys.App.ActiveProviderTab, value.ToStorageValue());
+            }
+        }
+    }
+
+    public IReadOnlySet<string> FloatingWidgetMetrics => _floatingWidgetMetrics;
+
+    public void SetFloatingWidgetMetricEnabled(string metricKey, bool enabled)
+    {
+        var updated = new HashSet<string>(_floatingWidgetMetrics, StringComparer.OrdinalIgnoreCase);
+        if (enabled)
+        {
+            updated.Add(metricKey);
+        }
+        else
+        {
+            updated.Remove(metricKey);
+        }
+
+        _floatingWidgetMetrics = updated;
+        _settings.SetString(StorageKeys.App.FloatingWidgetMetrics, string.Join(",", updated.OrderBy(k => k, StringComparer.Ordinal)));
+        OnPropertyChanged(nameof(FloatingWidgetMetrics));
+    }
+
+    public void AttachSecondaryRefresh(Func<CancellationToken, Task> refreshCallback)
+    {
+        _secondaryRefreshCallback = refreshCallback;
+    }
+
+    public async Task RefreshAllAsync(CancellationToken cancellationToken = default)
+    {
+        var tasks = new List<Task> { RefreshAsync(cancellationToken) };
+        if (_secondaryRefreshCallback is not null)
+        {
+            tasks.Add(_secondaryRefreshCallback(cancellationToken));
+        }
+
+        await Task.WhenAll(tasks).ConfigureAwait(false);
+    }
+
+    public FloatingWidgetRow? GetLiteLLMFloatingRow()
+    {
+        if (!LiteLLMEnabled || !_floatingWidgetMetrics.Contains(FloatingMetricKeys.LiteLLM))
+        {
+            return null;
+        }
+
+        var tray = TrayDisplayState;
+        return new FloatingWidgetRow(
+            MetricKey: FloatingMetricKeys.LiteLLM,
+            ShortLabel: FloatingMetricKeys.ShortLabel(FloatingMetricKeys.LiteLLM),
+            DisplayText: MenuBarText,
+            Progress: BudgetPercentage,
+            PacingStatus: PacingStatus,
+            IsError: tray.IsError,
+            HasProgress: tray.HasProgress,
+            Provider: ProviderKind.LiteLLM);
+    }
+
+    private static IReadOnlySet<string> ParseFloatingMetrics(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return new HashSet<string>(
+                [FloatingMetricKeys.LiteLLM, FloatingMetricKeys.Gemini5h, FloatingMetricKeys.GeminiWeekly],
+                StringComparer.OrdinalIgnoreCase);
+        }
+
+        var items = raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return new HashSet<string>(items, StringComparer.OrdinalIgnoreCase);
     }
 
     // MARK: - State
@@ -541,6 +673,12 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
 
     public async Task RefreshAsync(CancellationToken cancellationToken = default)
     {
+        if (!LiteLLMEnabled)
+        {
+            ClearNotConfigured();
+            return;
+        }
+
         if (DevMode.IsEnabled)
         {
             AppState = BudgetInfo is null ? AppLoadState.Loading : AppLoadState.Refreshing;
@@ -672,6 +810,7 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
     {
         RequestLogger.Clear();
         DailyActivityCache.Clear(_encryptedStore);
+        AntigravitySnapshotCache.Clear(_encryptedStore);
         _settings.RemoveAll();
         _secrets.Delete();
         _lifecycle.Relaunch();
@@ -718,12 +857,12 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
         {
             try
             {
-                await RefreshAsync(cts.Token).ConfigureAwait(false);
+                await RefreshAllAsync(cts.Token).ConfigureAwait(false);
                 var consecutiveFailures = 0;
                 while (!cts.Token.IsCancellationRequested)
                 {
                     int seconds;
-                    if (IsInErrorState)
+                    if (LiteLLMEnabled && IsInErrorState)
                     {
                         consecutiveFailures++;
                         seconds = RefreshBackoff.DelaySeconds(consecutiveFailures, UpdateIntervalMinutes * 60);
@@ -736,7 +875,7 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
 
                     await Task.Delay(TimeSpan.FromSeconds(seconds), cts.Token).ConfigureAwait(false);
                     if (cts.Token.IsCancellationRequested) break;
-                    await RefreshAsync(cts.Token).ConfigureAwait(false);
+                    await RefreshAllAsync(cts.Token).ConfigureAwait(false);
                 }
             }
             catch (OperationCanceledException)
@@ -766,9 +905,9 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
     private void OnBecameReachable()
     {
         if (AppState is AppLoadState.Offline or AppLoadState.NetworkError or AppLoadState.UnknownError ||
-            LastUpdated is null)
+            LastUpdated is null || _secondaryRefreshCallback is not null)
         {
-            _ = RefreshAsync();
+            _ = RefreshAllAsync();
         }
     }
 

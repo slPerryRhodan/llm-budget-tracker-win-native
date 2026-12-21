@@ -1,4 +1,13 @@
+using System.Globalization;
+
 namespace LLMBudgetTracker.Core.Models;
+
+public enum SpendBarSeverity
+{
+    Normal,
+    Warning,
+    Overspend
+}
 
 public enum PacingStatus
 {
@@ -25,11 +34,28 @@ public static class PacingStatusExtensions
     /// </summary>
     public static string HexColor(this PacingStatus status) => status switch
     {
-        PacingStatus.UnderPace or PacingStatus.OnTrack => "#22C55E",
+        PacingStatus.UnderPace => "#22C55E",
+        PacingStatus.OnTrack => "#EAB308",
         PacingStatus.NearLimit => "#F97316",
         PacingStatus.OverPace => "#EF4444",
         _ => "#6B7280"
     };
+
+    /// <summary>
+    /// Classifies a daily spend bar against the day's safe-spend ("Optimum") ceiling.
+    /// </summary>
+    public static SpendBarSeverity ClassifySpendBar(double spend, double? safeLimit)
+    {
+        const double overspendThreshold = 1.2;
+        if (safeLimit is not > 0)
+        {
+            return SpendBarSeverity.Normal;
+        }
+
+        if (spend > safeLimit.Value * overspendThreshold) return SpendBarSeverity.Overspend;
+        if (spend > safeLimit.Value) return SpendBarSeverity.Warning;
+        return SpendBarSeverity.Normal;
+    }
 }
 
 /// <summary>
@@ -95,6 +121,40 @@ public sealed record PacingInfo(
             if (ratio <= NearLimitMax) return PacingStatus.NearLimit;
             return PacingStatus.OverPace;
         }
+    }
+
+    public string ForecastSentence => Status switch
+    {
+        PacingStatus.UnderPace => $"At this pace, you'll finish around: ${PredictedTotal.ToString("F2", CultureInfo.InvariantCulture)}.",
+        PacingStatus.OnTrack => $"You're projected to finish around: ${PredictedTotal.ToString("F2", CultureInfo.InvariantCulture)}.",
+        PacingStatus.NearLimit => $"At this pace, you'll finish around: ${PredictedTotal.ToString("F2", CultureInfo.InvariantCulture)}.",
+        PacingStatus.OverPace => "At this pace, you may exceed your budget before reset.",
+        _ => "Projected outcome is not available."
+    };
+
+    public string WarningSentence(DateTimeOffset? now = null) => Status switch
+    {
+        PacingStatus.UnderPace =>
+            $"You still have about ${Math.Max(MaxBudget - PredictedTotal, 0).ToString("F2", CultureInfo.InvariantCulture)} of cushion at your current pace.",
+        PacingStatus.OnTrack =>
+            "You're close to your ideal pace, so keep heavier usage days in check.",
+        PacingStatus.NearLimit =>
+            $"Only ${Math.Max(MaxBudget - PredictedTotal, 0).ToString("F2", CultureInfo.InvariantCulture)} of cushion remains at your current pace.",
+        PacingStatus.OverPace =>
+            ProjectedBudgetExhaustDate(now) is { } exhaustDate
+                ? $"You're trending above your ideal pace and could run out by {exhaustDate.ToString("d. MMM", CultureInfo.InvariantCulture)}."
+                : "A few heavier usage days could push you over budget.",
+        _ => "More budget data is needed for pacing guidance."
+    };
+
+    public static string LegendCurrency(double value)
+    {
+        if (Math.Abs(Math.Round(value) - value) < 1e-6)
+        {
+            return $"${Math.Round(value).ToString("F0", CultureInfo.InvariantCulture)}";
+        }
+
+        return $"${value.ToString("F2", CultureInfo.InvariantCulture)}";
     }
 
     public static PacingInfo? Make(BudgetInfo info, DateTimeOffset now, TimeZoneInfo? localTimeZone = null)

@@ -34,7 +34,7 @@ public sealed class UpdateCheckException : Exception
 public sealed class UpdateChecker : IUpdateChecking, IDisposable
 {
     public const string DefaultLatestReleaseUrl =
-        "https://api.github.com/repos/ilja82/llm-budget-tracker/releases/latest";
+        "https://api.github.com/repos/slPerryRhodan/llm-budget-tracker-win-native/releases/latest";
 
     public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
 

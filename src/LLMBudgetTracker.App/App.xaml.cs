@@ -12,6 +12,7 @@ public partial class App : System.Windows.Application
     private Mutex? _instanceMutex;
     private WindowsNetworkMonitor? _networkMonitor;
     private BudgetViewModel? _budgetViewModel;
+    private AntigravityViewModel? _antigravityViewModel;
     private UpdateViewModel? _updateViewModel;
     private TrayController? _trayController;
 
@@ -31,6 +32,8 @@ public partial class App : System.Windows.Application
         var encryptedStore = new AesGcmEncryptedStore();
         var autoStart = new RegistryAutoStartService();
         var clipboard = new WindowsClipboardService();
+        var notificationService = new WindowsNotificationService();
+        var antigravityCli = new AntigravityCliService();
         _networkMonitor = new WindowsNetworkMonitor();
 
         var lifecycle = new WindowsAppLifecycleService(() =>
@@ -52,7 +55,18 @@ public partial class App : System.Windows.Application
             secrets: secretStore,
             encryptedStore: encryptedStore,
             networkMonitor: _networkMonitor,
-            lifecycle: lifecycle);
+            lifecycle: lifecycle,
+            startTimerImmediately: false);
+
+        _antigravityViewModel = new AntigravityViewModel(
+            settings: settingsStore,
+            encryptedStore: encryptedStore,
+            cli: antigravityCli,
+            devMode: _budgetViewModel.DevMode,
+            requestLogger: _budgetViewModel.RequestLogger,
+            notifications: notificationService);
+
+        _budgetViewModel.AttachSecondaryRefresh(ct => _antigravityViewModel.RefreshAsync(ct));
 
         _updateViewModel = new UpdateViewModel(
             settings: settingsStore,
@@ -63,13 +77,16 @@ public partial class App : System.Windows.Application
 
         _trayController = new TrayController(
             _budgetViewModel,
+            _antigravityViewModel,
             _updateViewModel,
             settingsStore,
             secretStore,
             autoStart,
             clipboard,
-            lifecycle);
+            lifecycle,
+            notificationService);
 
+        _budgetViewModel.StartTimer();
         _updateViewModel.Start();
     }
 

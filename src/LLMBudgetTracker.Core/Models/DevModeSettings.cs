@@ -14,6 +14,12 @@ public sealed partial class DevModeSettings : ObservableObject
     private bool _hasReset;
     private int _daysRemaining;
     private int _totalDays;
+    private double _agGemini5hRemainingPct;
+    private double _agGeminiWeeklyRemainingPct;
+    private double _agThirdParty5hRemainingPct;
+    private double _agThirdPartyWeeklyRemainingPct;
+    private double _agGemini5hResetHours;
+    private double _agGeminiWeeklyResetDays;
 
     public DevModeSettings(ISettingsStore settings)
     {
@@ -35,6 +41,13 @@ public sealed partial class DevModeSettings : ObservableObject
 
         var storedTotalDays = _settings.GetInt(StorageKeys.DevMode.TotalDays) ?? 0;
         _totalDays = storedTotalDays > 0 ? storedTotalDays : 30;
+
+        _agGemini5hRemainingPct = Math.Clamp(_settings.GetDouble(StorageKeys.DevMode.AgGemini5hRemainingPct) ?? 72.0, 0.0, 100.0);
+        _agGeminiWeeklyRemainingPct = Math.Clamp(_settings.GetDouble(StorageKeys.DevMode.AgGeminiWeeklyRemainingPct) ?? 84.0, 0.0, 100.0);
+        _agThirdParty5hRemainingPct = Math.Clamp(_settings.GetDouble(StorageKeys.DevMode.AgThirdParty5hRemainingPct) ?? 100.0, 0.0, 100.0);
+        _agThirdPartyWeeklyRemainingPct = Math.Clamp(_settings.GetDouble(StorageKeys.DevMode.AgThirdPartyWeeklyRemainingPct) ?? 100.0, 0.0, 100.0);
+        _agGemini5hResetHours = Math.Clamp(_settings.GetDouble(StorageKeys.DevMode.AgGemini5hResetHours) ?? 3.2, 0.1, 5.0);
+        _agGeminiWeeklyResetDays = Math.Clamp(_settings.GetDouble(StorageKeys.DevMode.AgGeminiWeeklyResetDays) ?? 5.5, 0.1, 7.0);
     }
 
     public bool IsEnabled
@@ -117,6 +130,84 @@ public sealed partial class DevModeSettings : ObservableObject
             if (SetProperty(ref _totalDays, value))
             {
                 _settings.SetInt(StorageKeys.DevMode.TotalDays, value);
+            }
+        }
+    }
+
+    public double AgGemini5hRemainingPct
+    {
+        get => _agGemini5hRemainingPct;
+        set
+        {
+            var clamped = Math.Clamp(value, 0.0, 100.0);
+            if (SetProperty(ref _agGemini5hRemainingPct, clamped))
+            {
+                _settings.SetDouble(StorageKeys.DevMode.AgGemini5hRemainingPct, clamped);
+            }
+        }
+    }
+
+    public double AgGeminiWeeklyRemainingPct
+    {
+        get => _agGeminiWeeklyRemainingPct;
+        set
+        {
+            var clamped = Math.Clamp(value, 0.0, 100.0);
+            if (SetProperty(ref _agGeminiWeeklyRemainingPct, clamped))
+            {
+                _settings.SetDouble(StorageKeys.DevMode.AgGeminiWeeklyRemainingPct, clamped);
+            }
+        }
+    }
+
+    public double AgThirdParty5hRemainingPct
+    {
+        get => _agThirdParty5hRemainingPct;
+        set
+        {
+            var clamped = Math.Clamp(value, 0.0, 100.0);
+            if (SetProperty(ref _agThirdParty5hRemainingPct, clamped))
+            {
+                _settings.SetDouble(StorageKeys.DevMode.AgThirdParty5hRemainingPct, clamped);
+            }
+        }
+    }
+
+    public double AgThirdPartyWeeklyRemainingPct
+    {
+        get => _agThirdPartyWeeklyRemainingPct;
+        set
+        {
+            var clamped = Math.Clamp(value, 0.0, 100.0);
+            if (SetProperty(ref _agThirdPartyWeeklyRemainingPct, clamped))
+            {
+                _settings.SetDouble(StorageKeys.DevMode.AgThirdPartyWeeklyRemainingPct, clamped);
+            }
+        }
+    }
+
+    public double AgGemini5hResetHours
+    {
+        get => _agGemini5hResetHours;
+        set
+        {
+            var clamped = Math.Clamp(value, 0.1, 5.0);
+            if (SetProperty(ref _agGemini5hResetHours, clamped))
+            {
+                _settings.SetDouble(StorageKeys.DevMode.AgGemini5hResetHours, clamped);
+            }
+        }
+    }
+
+    public double AgGeminiWeeklyResetDays
+    {
+        get => _agGeminiWeeklyResetDays;
+        set
+        {
+            var clamped = Math.Clamp(value, 0.1, 7.0);
+            if (SetProperty(ref _agGeminiWeeklyResetDays, clamped))
+            {
+                _settings.SetDouble(StorageKeys.DevMode.AgGeminiWeeklyResetDays, clamped);
             }
         }
     }

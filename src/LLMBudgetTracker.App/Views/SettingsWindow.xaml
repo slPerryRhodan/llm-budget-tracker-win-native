@@ -9,20 +9,27 @@
         WindowStartupLocation="CenterScreen">
     <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="16">
-            <!-- Connection Section -->
+            <!-- LiteLLM Connection Section -->
             <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
-                <Expander x:Name="ConnectionExpander" IsExpanded="True">
-                    <Expander.Header>
-                        <DockPanel Width="440">
-                            <TextBlock DockPanel.Dock="Left" Text="Connection" FontWeight="SemiBold" FontSize="13.5" />
-                            <TextBlock x:Name="ConnectionSummaryText"
-                                       DockPanel.Dock="Right"
-                                       FontSize="12"
-                                       Opacity="0.7"
-                                       VerticalAlignment="Center" />
-                        </DockPanel>
-                    </Expander.Header>
-                    <StackPanel Margin="0,10,0,0">
+                <StackPanel>
+                    <CheckBox x:Name="LiteLLMEnabledCheckBox"
+                              Content="Enable LiteLLM Proxy Provider"
+                              FontWeight="SemiBold"
+                              Margin="0,0,0,8"
+                              Click="OnLiteLLMEnabledClick" />
+
+                    <Expander x:Name="ConnectionExpander" IsExpanded="True">
+                        <Expander.Header>
+                            <DockPanel Width="440">
+                                <TextBlock DockPanel.Dock="Left" Text="LiteLLM Connection" FontWeight="SemiBold" FontSize="13.5" />
+                                <TextBlock x:Name="ConnectionSummaryText"
+                                           DockPanel.Dock="Right"
+                                           FontSize="12"
+                                           Opacity="0.7"
+                                           VerticalAlignment="Center" />
+                            </DockPanel>
+                        </Expander.Header>
+                        <StackPanel Margin="0,10,0,0">
                         <TextBlock Text="LiteLLM Proxy URL" FontSize="12" Margin="0,0,0,4" />
                         <TextBox x:Name="ProxyUrlBox"
                                  TextChanged="OnConnectionInputChanged"
@@ -77,6 +84,84 @@
                         </DockPanel>
                     </StackPanel>
                 </Expander>
+                </StackPanel>
+            </Border>
+
+            <!-- Antigravity / Gemini Provider Section -->
+            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,8">
+                        <CheckBox x:Name="AntigravityEnabledCheckBox"
+                                  DockPanel.Dock="Left"
+                                  Content="Enable Antigravity / Gemini Provider"
+                                  FontWeight="SemiBold"
+                                  Click="OnAntigravityEnabledClick" />
+                        <TextBlock x:Name="AntigravityDetectedBadge"
+                                   DockPanel.Dock="Right"
+                                   FontSize="11.5"
+                                   Opacity="0.7"
+                                   VerticalAlignment="Center" />
+                    </DockPanel>
+
+                    <StackPanel x:Name="AntigravitySettingsPanel">
+                        <TextBlock Text="Custom agy.exe path (optional — leave blank to auto-detect on PATH)"
+                                   FontSize="12"
+                                   Margin="0,2,0,4" />
+                        <TextBox x:Name="AntigravityCliPathBox"
+                                 TextChanged="OnAntigravityPathChanged"
+                                 Margin="0,0,0,8" />
+
+                        <DockPanel Margin="0,0,0,10">
+                            <TextBlock x:Name="AntigravityStatusText"
+                                       DockPanel.Dock="Left"
+                                       VerticalAlignment="Center"
+                                       FontSize="12"
+                                       TextWrapping="Wrap"
+                                       MaxWidth="250" />
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button x:Name="TestAntigravityButton"
+                                        Content="Test CLI"
+                                        Padding="10,5"
+                                        Margin="0,0,8,0"
+                                        Click="OnTestAntigravityClick" />
+                                <Button Content="Save Path"
+                                        Padding="12,5"
+                                        Click="OnSaveAntigravityPathClick" />
+                            </StackPanel>
+                        </DockPanel>
+
+                        <DockPanel Margin="0,0,0,8">
+                            <TextBlock DockPanel.Dock="Left" Text="Antigravity Tray Mode" VerticalAlignment="Center" />
+                            <ComboBox x:Name="AntigravityTrayModeCombo"
+                                      DockPanel.Dock="Right"
+                                      Width="210"
+                                      SelectionChanged="OnAntigravityTrayOptionsChanged" />
+                        </DockPanel>
+
+                        <DockPanel x:Name="AntigravityPinnedBucketRow" Margin="0,0,0,8" Visibility="Collapsed">
+                            <TextBlock DockPanel.Dock="Left" Text="Pinned Quota Metric" VerticalAlignment="Center" />
+                            <ComboBox x:Name="AntigravityPinnedBucketCombo"
+                                      DockPanel.Dock="Right"
+                                      Width="210"
+                                      SelectionChanged="OnAntigravityTrayOptionsChanged" />
+                        </DockPanel>
+
+                        <StackPanel x:Name="AntigravityExtraIconsPanel" Margin="0,0,0,8" Visibility="Collapsed">
+                            <TextBlock Text="Separate tray icons to display:" FontSize="12" Opacity="0.8" Margin="0,0,0,4" />
+                            <WrapPanel>
+                                <CheckBox x:Name="ExtraIconGemini5h" Content="Gemini 5h" Margin="0,0,12,4" Click="OnExtraTrayBucketsChanged" />
+                                <CheckBox x:Name="ExtraIconGeminiWeekly" Content="Gemini Weekly" Margin="0,0,12,4" Click="OnExtraTrayBucketsChanged" />
+                                <CheckBox x:Name="ExtraIcon3p5h" Content="Claude/GPT 5h" Margin="0,0,12,4" Click="OnExtraTrayBucketsChanged" />
+                                <CheckBox x:Name="ExtraIcon3pWeekly" Content="Claude/GPT Weekly" Margin="0,0,12,4" Click="OnExtraTrayBucketsChanged" />
+                            </WrapPanel>
+                        </StackPanel>
+
+                        <CheckBox x:Name="AntigravityNotificationsCheckBox"
+                                  Content="Notify via Windows Toast at 20% / 5% remaining and on quota reset"
+                                  Margin="0,2,0,0"
+                                  Click="OnAntigravityNotificationsClick" />
+                    </StackPanel>
+                </StackPanel>
             </Border>
 
             <!-- General Section -->
@@ -154,9 +239,54 @@
                                Margin="0,0,0,10" />
 
                     <CheckBox x:Name="FloatingWidgetCheckBox"
-                              Content="Show Floating Mini Progress Bar Widget (always on top)"
-                              Margin="0,2,0,0"
+                              Content="Show Floating Mini Progress Bar Widget"
+                              Margin="0,2,0,4"
                               Click="OnFloatingWidgetClick" />
+
+                    <CheckBox x:Name="FloatingWidgetTopmostCheckBox"
+                              Content="Keep Floating Widget always on top of other windows"
+                              Margin="22,0,0,8"
+                              Visibility="Collapsed"
+                              Click="OnFloatingWidgetTopmostClick" />
+
+                    <DockPanel x:Name="FloatingWidgetOpacityRow"
+                               Margin="22,0,0,8"
+                               Visibility="Collapsed">
+                        <TextBlock DockPanel.Dock="Left"
+                                   Text="Floating Widget Opacity"
+                                   VerticalAlignment="Center" />
+                        <StackPanel DockPanel.Dock="Right"
+                                    Orientation="Horizontal"
+                                    VerticalAlignment="Center">
+                            <Slider x:Name="FloatingWidgetOpacitySlider"
+                                    Minimum="0"
+                                    Maximum="100"
+                                    Width="136"
+                                    VerticalAlignment="Center"
+                                    IsMoveToPointEnabled="True"
+                                    ValueChanged="OnFloatingWidgetOpacityChanged" />
+                            <TextBlock x:Name="FloatingWidgetOpacityText"
+                                       Text="80%"
+                                       Width="38"
+                                       TextAlignment="Right"
+                                       FontSize="12"
+                                       Opacity="0.8"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                    </DockPanel>
+
+                    <StackPanel x:Name="FloatingWidgetMetricsPanel"
+                                Margin="22,0,0,0"
+                                Visibility="Collapsed">
+                        <TextBlock Text="Floating Widget Rows" FontSize="12" Opacity="0.8" Margin="0,0,0,4" />
+                        <WrapPanel>
+                            <CheckBox x:Name="FloatMetricLiteLLM" Content="LiteLLM" Margin="0,0,12,4" Click="OnFloatingMetricsChanged" />
+                            <CheckBox x:Name="FloatMetricGemini5h" Content="Gemini 5h" Margin="0,0,12,4" Click="OnFloatingMetricsChanged" />
+                            <CheckBox x:Name="FloatMetricGeminiWeekly" Content="Gemini Weekly" Margin="0,0,12,4" Click="OnFloatingMetricsChanged" />
+                            <CheckBox x:Name="FloatMetric3p5h" Content="Claude/GPT 5h" Margin="0,0,12,4" Click="OnFloatingMetricsChanged" />
+                            <CheckBox x:Name="FloatMetric3pWeekly" Content="Claude/GPT Weekly" Margin="0,0,12,4" Click="OnFloatingMetricsChanged" />
+                        </WrapPanel>
+                    </StackPanel>
                 </StackPanel>
             </Border>
 

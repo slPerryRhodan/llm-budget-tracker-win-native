@@ -1,11 +1,13 @@
 # LLM Budget Tracker for Windows
 
-A native Windows (.NET 9 / WPF) port of [LLM Budget Tracker](https://github.com/ilja82/llm-budget-tracker) that sits in your Windows system tray and monitors your LiteLLM proxy budget usage, pacing, and daily activity charts.
+A native Windows (.NET 9 / WPF) port of [LLM Budget Tracker](https://github.com/ilja82/llm-budget-tracker) that sits in your Windows system tray and monitors both **LiteLLM proxy budgets** and **Google Antigravity / Gemini quota limits** (5-hour & weekly windows, model groups, and pacing).
 
 ## Features
 
-- **Dynamic Windows System Tray Icon**: Renders a crisp DPI-aware progress ring, percent badge, or status dot with automatic Windows Light/Dark taskbar awareness and hover tooltips.
-- **Optional Floating Mini Widget**: Toggleable always-on-top draggable pill widget mirroring the macOS menu bar's wide progress bar / line / text styles.
+- **Side-by-Side Providers (LiteLLM + Antigravity / Gemini)**: Enable LiteLLM, Antigravity/Gemini, or both simultaneously with automatic provider switching in the Popover and Dashboard.
+- **Antigravity / Gemini Quota Tracking (`agy` CLI)**: Polls `agy usage --json` (reusing your existing `agy` login) for 5-hour and weekly Gemini & third-party model quota buckets, displays active CLI model settings, loads full thinking-level model variants on demand via `agy models`, computes window pacing, stores encrypted local quota snapshots for trend charts and CSV export, and supports opt-in Windows toast notifications at 20% / 5% remaining and on quota resets.
+- **Dynamic Multi-Slot System Tray Icons**: Renders crisp DPI-aware progress rings, bars, lines, or dots with automatic Windows Light/Dark taskbar awareness, subtle corner glyphs (`$`, `G`, `5h`, `W`, `3P`), per-provider icons, and optional separate tray icons per Antigravity metric.
+- **Unified Multi-Row Floating Mini Widget**: Toggleable always-on-top draggable frosted pill that stacks slim progress bars for any combination of enabled metrics (`5h`, `Wk`, `3P`, `LLM`) and collapses to a single-row pill when only one metric is active.
 - **Transient Tray Popover**: Shows remaining/used budget, pacing badge (`On track`, `Watch usage`, `Near limit`, `Likely to exceed`), reset timing, projected spend, daily activity chart (Spend / Tokens / Requests, filterable by model), and model spend breakdown (`This month`, `Last 28 days`, `This week`, `Last week`).
 - **Dashboard Window**: Resizable analytics window with 8 KPI tiles, daily tokens/requests/weekday/model-share charts, per-day model cost breakdowns, persisted window bounds, and CSV export (with spreadsheet formula-injection protection).
 - **Multi-Level LiteLLM Budget Resolution**: Resolves the strictest limit across key (`/key/info` + `budget_limits`), team member (`/team/{id}/members/me` or team default member budget), team (`/team/info`), and user (`/v2/user/info`), including active temporary budget increases (`temp_budget_increase` / `temp_budget_expiry`).

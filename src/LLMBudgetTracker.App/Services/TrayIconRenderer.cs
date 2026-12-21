@@ -27,7 +27,8 @@ public static class TrayIconRenderer
         MenuBarIconStyle style,
         MenuBarLinePosition linePosition,
         TrayDisplayState state,
-        int? pixelSize = null)
+        int? pixelSize = null,
+        string? badgeText = null)
     {
         var size = Math.Clamp(pixelSize ?? GetTaskbarIconPixelSize(), 16, 64);
         var clamped = (float)Math.Clamp(state.Progress, 0.0, 1.0);
@@ -82,6 +83,11 @@ public static class TrayIconRenderer
             default:
                 DrawCenteredText(canvas, state.CompactText, new SKRect(1f, 1f, size - 1f, size - 1f), textColor, shadow: false, heightRatio: 0.72f);
                 break;
+        }
+
+        if (!string.IsNullOrWhiteSpace(badgeText))
+        {
+            DrawCornerBadge(canvas, size, badgeText.Trim(), isLightTaskbar);
         }
 
         using var image = surface.Snapshot();
@@ -322,6 +328,52 @@ public static class TrayIconRenderer
         var textTop = cy + dotRadius + Math.Max(1f, size * 0.04f);
         var textRect = new SKRect(1f, textTop, size - 1f, size - 0.5f);
         DrawCenteredText(canvas, state.CompactText, textRect, textColor, shadow: false, heightRatio: 0.88f);
+    }
+
+    private static void DrawCornerBadge(SKCanvas canvas, int size, string badgeText, bool isLightTaskbar)
+    {
+        var label = badgeText.Length <= 2 ? badgeText : badgeText[..2];
+        var badgeHeight = Math.Max(7.5f, size * 0.38f);
+        var badgeWidth = label.Length == 1
+            ? badgeHeight
+            : Math.Min(size * 0.62f, badgeHeight * 1.48f);
+
+        var rect = new SKRect(
+            size - badgeWidth - 0.5f,
+            size - badgeHeight - 0.5f,
+            size - 0.5f,
+            size - 0.5f);
+        var radius = badgeHeight * 0.38f;
+        using var rr = new SKRoundRect(rect, radius, radius);
+
+        var bgColor = label == "$"
+            ? new SKColor(37, 99, 235, 242)   // Blue badge for LiteLLM
+            : new SKColor(124, 58, 237, 242); // Violet badge for Antigravity/Gemini
+
+        using (var bg = new SKPaint
+        {
+            Style = SKPaintStyle.Fill,
+            Color = bgColor,
+            IsAntialias = true
+        })
+        {
+            canvas.DrawRoundRect(rr, bg);
+        }
+
+        using (var border = new SKPaint
+        {
+            Style = SKPaintStyle.Stroke,
+            StrokeWidth = Math.Max(0.6f, size * 0.03f),
+            Color = isLightTaskbar ? new SKColor(255, 255, 255, 220) : new SKColor(15, 23, 42, 235),
+            IsAntialias = true
+        })
+        {
+            canvas.DrawRoundRect(rr, border);
+        }
+
+        var inset = Math.Max(0.75f, size * 0.035f);
+        var textRect = new SKRect(rect.Left + inset, rect.Top + inset * 0.5f, rect.Right - inset, rect.Bottom - inset * 0.5f);
+        DrawCenteredText(canvas, label, textRect, SKColors.White, shadow: false, heightRatio: 0.85f);
     }
 
     private static void DrawCenteredText(

@@ -1,9 +1,9 @@
 #define MyAppName "LLM Budget Tracker"
 #define MyAppPublisher "LLM Budget Tracker Contributors"
-#define MyAppURL "https://github.com/ilja82/llm-budget-tracker"
+#define MyAppURL "https://github.com/slPerryRhodan/llm-budget-tracker-win-native"
 #define MyAppExeName "LLMBudgetTracker.exe"
 #ifndef MyAppVersion
-  #define MyAppVersion "0.0.10"
+  #define MyAppVersion "0.1.0"
 #endif
 #ifndef PublishDir
   #define PublishDir "..\publish\win-x64"

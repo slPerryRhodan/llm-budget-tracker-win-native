@@ -20,6 +20,11 @@
                 BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                    <ComboBox x:Name="ProviderCombo"
+                              Width="165"
+                              Margin="0,0,12,0"
+                              Visibility="Collapsed"
+                              SelectionChanged="OnProviderChanged" />
                     <TextBlock Text="Range:" VerticalAlignment="Center" Margin="0,0,8,0" Opacity="0.75" />
                     <ComboBox x:Name="RangeCombo"
                               Width="150"
@@ -37,8 +42,8 @@
             </DockPanel>
         </Border>
 
-        <!-- Tabs -->
-        <TabControl Grid.Row="1" Margin="8">
+        <!-- LiteLLM Tabs -->
+        <TabControl x:Name="LiteLLMTabs" Grid.Row="1" Margin="8">
             <TabItem Header="Statistics &amp; Charts">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="12">
@@ -92,6 +97,50 @@
             <TabItem Header="Daily Costs">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel x:Name="DailyCostsPanel" Margin="12" />
+                </ScrollViewer>
+            </TabItem>
+        </TabControl>
+
+        <!-- Antigravity / Gemini Tabs -->
+        <TabControl x:Name="AntigravityTabs" Grid.Row="1" Margin="8" Visibility="Collapsed">
+            <TabItem Header="Quota Trends &amp; KPIs">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="12">
+                        <UniformGrid x:Name="AgKpiGrid" Columns="3" Margin="0,0,0,12" />
+
+                        <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Text="Quota remaining over time (%)" FontWeight="SemiBold" FontSize="13.5" Margin="0,0,0,8" />
+                                <TextBlock x:Name="AgChartEmptyText"
+                                           Text="Quota snapshots are collected automatically on each refresh."
+                                           Opacity="0.65"
+                                           Margin="0,24"
+                                           HorizontalAlignment="Center"
+                                           Visibility="Collapsed" />
+                                <lvc:CartesianChart x:Name="AgHistoryChart" Height="230" TooltipPosition="Top" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <TabItem Header="Models &amp; Variants">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="12">
+                        <DockPanel Margin="0,0,0,10">
+                            <TextBlock x:Name="AgModelsHeaderText"
+                                       DockPanel.Dock="Left"
+                                       Text="Available model variants (`agy models`)"
+                                       FontWeight="SemiBold"
+                                       FontSize="13.5"
+                                       VerticalAlignment="Center" />
+                            <Button DockPanel.Dock="Right"
+                                    Content="Refresh Models"
+                                    Padding="10,4"
+                                    Click="OnRefreshAgModelsClick" />
+                        </DockPanel>
+                        <StackPanel x:Name="AgModelsPanel" />
+                    </StackPanel>
                 </ScrollViewer>
             </TabItem>
         </TabControl>

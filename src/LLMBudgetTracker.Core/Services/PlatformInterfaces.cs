@@ -105,3 +105,23 @@ public interface IUpdateChecking
 {
     Task<ReleaseInfo> FetchLatestReleaseAsync(CancellationToken cancellationToken = default);
 }
+
+public interface IAntigravityCliClient
+{
+    string? DetectCliPath(string? customPath = null);
+
+    Task<AntigravityCliUsageResult> FetchUsageAsync(
+        string? customCliPath = null,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<AntigravityModelVariant>> FetchModelsAsync(
+        string? customCliPath = null,
+        CancellationToken cancellationToken = default);
+
+    string? ReadActiveModelSetting();
+}
+
+public interface INotificationService
+{
+    void Show(string title, string message, bool isWarning = false);
+}

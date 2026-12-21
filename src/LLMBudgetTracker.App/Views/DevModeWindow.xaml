@@ -46,6 +46,38 @@
                         </StackPanel>
                     </StackPanel>
                 </UniformGrid>
+
+                <TextBlock Text="Antigravity / Gemini Simulator (% Remaining &amp; Reset)"
+                           FontSize="11.5"
+                           FontWeight="SemiBold"
+                           Opacity="0.8"
+                           Margin="0,8,0,4" />
+                <UniformGrid Columns="3">
+                    <StackPanel Margin="0,0,8,6">
+                        <TextBlock Text="Gemini 5h Left (%)" FontSize="11" Opacity="0.75" />
+                        <TextBox x:Name="AgGemini5hBox" />
+                    </StackPanel>
+                    <StackPanel Margin="0,0,8,6">
+                        <TextBlock Text="Gemini Weekly Left (%)" FontSize="11" Opacity="0.75" />
+                        <TextBox x:Name="AgGeminiWeeklyBox" />
+                    </StackPanel>
+                    <StackPanel Margin="0,0,0,6">
+                        <TextBlock Text="5h / Weekly Reset (h / d)" FontSize="11" Opacity="0.75" />
+                        <StackPanel Orientation="Horizontal">
+                            <TextBox x:Name="Ag5hResetBox" Width="56" Margin="0,0,6,0" ToolTip="Hours until 5h reset" />
+                            <TextBlock Text="/" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <TextBox x:Name="AgWeeklyResetBox" Width="56" ToolTip="Days until weekly reset" />
+                        </StackPanel>
+                    </StackPanel>
+                    <StackPanel Margin="0,0,8,0">
+                        <TextBlock Text="Claude/GPT 5h Left (%)" FontSize="11" Opacity="0.75" />
+                        <TextBox x:Name="Ag3p5hBox" />
+                    </StackPanel>
+                    <StackPanel Margin="0,0,8,0">
+                        <TextBlock Text="Claude/GPT Weekly Left (%)" FontSize="11" Opacity="0.75" />
+                        <TextBox x:Name="Ag3pWeeklyBox" />
+                    </StackPanel>
+                </UniformGrid>
             </StackPanel>
         </Border>
 

@@ -20,8 +20,13 @@ public static class WindowBoundsPersistence
     public const double MinDashboardWidth = 580;
     public const double MinDashboardHeight = 440;
 
+    private const int DwmwaUseImmersiveDarkMode = 20;
     private const int DwmwaWindowCornerPreference = 33;
+    private const int DwmwaBorderColor = 34;
+    private const int DwmwaSystemBackdropType = 38;
     private const int DwmwcpRound = 2;
+    private const int DwmsbtTransientWindow = 3; // Frosted Acrylic
+    private const uint DwmwaColorNone = 0xFFFFFFFE;
 
     public static void ApplyWindows11RoundedCorners(Window window)
     {
@@ -32,6 +37,47 @@ public static class WindowBoundsPersistence
             var preference = DwmwcpRound;
             _ = DwmSetWindowAttribute(hwnd, DwmwaWindowCornerPreference, ref preference, sizeof(int));
         };
+    }
+
+    /// <summary>
+    /// Enables native Windows 11 GPU-composited Frosted Acrylic backdrop, rounded corners,
+    /// and hides the default DWM border so a custom specular glass rim renders cleanly.
+    /// Returns true if native Windows 11 Acrylic is supported and applied.
+    /// </summary>
+    public static bool ApplyWindows11AcrylicBackdrop(Window window, bool isDark)
+    {
+        var hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd == IntPtr.Zero) return false;
+
+        if (HwndSource.FromHwnd(hwnd)?.CompositionTarget is { } target)
+        {
+            target.BackgroundColor = Colors.Transparent;
+        }
+
+        UpdateWindows11DarkMode(window, isDark);
+
+        var corner = DwmwcpRound;
+        _ = DwmSetWindowAttribute(hwnd, DwmwaWindowCornerPreference, ref corner, sizeof(int));
+
+        var borderNone = DwmwaColorNone;
+        _ = DwmSetWindowAttributeUInt(hwnd, DwmwaBorderColor, ref borderNone, sizeof(uint));
+
+        if (Environment.OSVersion.Version.Build >= 22621)
+        {
+            var backdrop = DwmsbtTransientWindow;
+            var hr = DwmSetWindowAttribute(hwnd, DwmwaSystemBackdropType, ref backdrop, sizeof(int));
+            return hr == 0;
+        }
+
+        return false;
+    }
+
+    public static void UpdateWindows11DarkMode(Window window, bool isDark)
+    {
+        var hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd == IntPtr.Zero) return;
+        var dark = isDark ? 1 : 0;
+        _ = DwmSetWindowAttribute(hwnd, DwmwaUseImmersiveDarkMode, ref dark, sizeof(int));
     }
 
     public static void ConfigureDashboardWindow(Window window, ISettingsStore settings)
@@ -103,8 +149,25 @@ public static class WindowBoundsPersistence
         popover.Top = top;
     }
 
+    public const double DefaultFloatingWidgetWidth = 118;
+    public const double MinFloatingWidgetWidth = 72;
+    public const double MaxFloatingWidgetWidth = 420;
+    public const double DefaultFloatingWidgetHeight = 24;
+    public const double MinFloatingWidgetHeight = 18;
+    public const double MaxFloatingWidgetHeight = 180;
+
     public static void RestoreFloatingWidgetPosition(Window widget, ISettingsStore settings)
     {
+        var savedWidth = settings.GetDouble(StorageKeys.App.FloatingWidgetWidth);
+        widget.Width = savedWidth is not null
+            ? Math.Clamp(savedWidth.Value, MinFloatingWidgetWidth, MaxFloatingWidgetWidth)
+            : DefaultFloatingWidgetWidth;
+
+        var savedHeight = settings.GetDouble(StorageKeys.App.FloatingWidgetHeight);
+        widget.Height = savedHeight is not null
+            ? Math.Clamp(savedHeight.Value, MinFloatingWidgetHeight, MaxFloatingWidgetHeight)
+            : DefaultFloatingWidgetHeight;
+
         var savedLeft = settings.GetDouble(StorageKeys.App.FloatingWidgetLeft);
         var savedTop = settings.GetDouble(StorageKeys.App.FloatingWidgetTop);
         if (savedLeft is not null && savedTop is not null &&
@@ -120,10 +183,52 @@ public static class WindowBoundsPersistence
         widget.Top = work.Bottom - widget.Height - 16;
     }
 
+    public static void SnapFloatingWidgetToScreenEdges(Window widget, double snapThreshold = 14, double edgeMargin = 6)
+    {
+        var dpiScale = GetDpiScale(widget);
+        var centerPx = new System.Drawing.Point(
+            (int)((widget.Left + widget.Width / 2.0) * dpiScale.X),
+            (int)((widget.Top + widget.Height / 2.0) * dpiScale.Y));
+        var screen = Forms.Screen.FromPoint(centerPx);
+
+        var workLeft = screen.WorkingArea.Left / dpiScale.X;
+        var workTop = screen.WorkingArea.Top / dpiScale.Y;
+        var workRight = screen.WorkingArea.Right / dpiScale.X;
+        var workBottom = screen.WorkingArea.Bottom / dpiScale.Y;
+
+        var left = widget.Left;
+        var top = widget.Top;
+        var width = widget.ActualWidth > 0 ? widget.ActualWidth : widget.Width;
+        var height = widget.ActualHeight > 0 ? widget.ActualHeight : widget.Height;
+
+        if (Math.Abs(left - (workLeft + edgeMargin)) <= snapThreshold || left < workLeft)
+        {
+            left = workLeft + edgeMargin;
+        }
+        else if (Math.Abs((left + width) - (workRight - edgeMargin)) <= snapThreshold || left + width > workRight)
+        {
+            left = workRight - width - edgeMargin;
+        }
+
+        if (Math.Abs(top - (workTop + edgeMargin)) <= snapThreshold || top < workTop)
+        {
+            top = workTop + edgeMargin;
+        }
+        else if (Math.Abs((top + height) - (workBottom - edgeMargin)) <= snapThreshold || top + height > workBottom)
+        {
+            top = workBottom - height - edgeMargin;
+        }
+
+        widget.Left = left;
+        widget.Top = top;
+    }
+
     public static void SaveFloatingWidgetPosition(Window widget, ISettingsStore settings)
     {
         settings.SetDouble(StorageKeys.App.FloatingWidgetLeft, widget.Left);
         settings.SetDouble(StorageKeys.App.FloatingWidgetTop, widget.Top);
+        settings.SetDouble(StorageKeys.App.FloatingWidgetWidth, widget.Width);
+        settings.SetDouble(StorageKeys.App.FloatingWidgetHeight, widget.Height);
     }
 
     private static bool TryParseBounds(string? raw, out double left, out double top, out double width, out double height)
@@ -158,4 +263,7 @@ public static class WindowBoundsPersistence
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int pvAttribute, int cbAttribute);
+
+    [DllImport("dwmapi.dll", EntryPoint = "DwmSetWindowAttribute")]
+    private static extern int DwmSetWindowAttributeUInt(IntPtr hwnd, int attribute, ref uint pvAttribute, int cbAttribute);
 }

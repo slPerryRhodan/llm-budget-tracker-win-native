@@ -70,6 +70,7 @@ public sealed class TrayController : IDisposable
 
     private readonly Forms.ContextMenuStrip _contextMenu;
     private readonly Forms.ToolStripMenuItem _floatingWidgetMenuItem;
+    private readonly Forms.ToolStripMenuItem _dockWidgetMenuItem;
     private readonly Dictionary<string, TraySlot> _slots = new(StringComparer.Ordinal);
     private readonly DispatcherTimer _tooltipHoverTimer;
     private readonly DispatcherTimer _tooltipLeaveTimer;
@@ -108,7 +109,7 @@ public sealed class TrayController : IDisposable
         _contextMenu.Opening += (_, _) => RunOnUi(HideTrayTooltip);
         _contextMenu.Items.Add("Open Overview", null, (_, _) => RunOnUi(() => TogglePopover()));
         _contextMenu.Items.Add("Open Dashboard", null, (_, _) => RunOnUi(() => ShowDashboard()));
-        _floatingWidgetMenuItem = new Forms.ToolStripMenuItem("Show Floating Mini Widget")
+        _floatingWidgetMenuItem = new Forms.ToolStripMenuItem("Show Progress Bar Widget")
         {
             CheckOnClick = true,
             Checked = _viewModel.FloatingWidgetEnabled
@@ -118,6 +119,17 @@ public sealed class TrayController : IDisposable
             RunOnUi(() => _viewModel.FloatingWidgetEnabled = _floatingWidgetMenuItem.Checked);
         };
         _contextMenu.Items.Add(_floatingWidgetMenuItem);
+
+        _dockWidgetMenuItem = new Forms.ToolStripMenuItem("Dock Widget to Taskbar")
+        {
+            CheckOnClick = true,
+            Checked = _viewModel.FloatingWidgetDockedToTaskbar
+        };
+        _dockWidgetMenuItem.Click += (_, _) =>
+        {
+            RunOnUi(() => _viewModel.FloatingWidgetDockedToTaskbar = _dockWidgetMenuItem.Checked);
+        };
+        _contextMenu.Items.Add(_dockWidgetMenuItem);
         _contextMenu.Items.Add(new Forms.ToolStripSeparator());
         _contextMenu.Items.Add("Refresh Now", null, (_, _) => _ = _viewModel.RefreshAllAsync());
         _contextMenu.Items.Add("Settings...", null, (_, _) => RunOnUi(ShowSettings));
@@ -275,7 +287,8 @@ public sealed class TrayController : IDisposable
             nameof(BudgetViewModel.PacingStatus) or
             nameof(BudgetViewModel.AppState) or
             nameof(BudgetViewModel.ShowRemaining) or
-            nameof(BudgetViewModel.LiteLLMEnabled))
+            nameof(BudgetViewModel.LiteLLMEnabled) or
+            nameof(BudgetViewModel.HideSystemTrayIcons))
         {
             RunOnUi(UpdateTrayVisuals);
         }
@@ -300,7 +313,13 @@ public sealed class TrayController : IDisposable
             {
                 _floatingWidgetMenuItem.Checked = _viewModel.FloatingWidgetEnabled;
                 SyncFloatingWidget();
+                UpdateTrayVisuals();
             });
+        }
+
+        if (e.PropertyName == nameof(BudgetViewModel.FloatingWidgetDockedToTaskbar))
+        {
+            RunOnUi(() => _dockWidgetMenuItem.Checked = _viewModel.FloatingWidgetDockedToTaskbar);
         }
     }
 
@@ -395,6 +414,20 @@ public sealed class TrayController : IDisposable
 
     private void UpdateTrayVisuals()
     {
+        // Hide all system tray icons when user opted into widget-only mode (and widget is active).
+        if (_viewModel.HideSystemTrayIcons && _viewModel.FloatingWidgetEnabled)
+        {
+            HideTrayTooltip();
+            foreach (var slot in _slots.Values)
+            {
+                slot.Dispose();
+            }
+
+            _slots.Clear();
+            _hoveredSlotKey = null;
+            return;
+        }
+
         var desired = ComputeDesiredSlots();
         var desiredKeys = desired.Select(d => d.SlotKey).ToHashSet(StringComparer.Ordinal);
 
@@ -437,7 +470,7 @@ public sealed class TrayController : IDisposable
         }
     }
 
-    public void TogglePopover(ProviderKind? targetProvider = null)
+    public void TogglePopover(ProviderKind? targetProvider = null, Rect? anchorDip = null)
     {
         HideTrayTooltip();
         if (_popoverWindow is { IsVisible: true })
@@ -454,10 +487,10 @@ public sealed class TrayController : IDisposable
             return;
         }
 
-        ShowPopover(targetProvider);
+        ShowPopover(targetProvider, anchorDip);
     }
 
-    public void ShowPopover(ProviderKind? targetProvider = null)
+    public void ShowPopover(ProviderKind? targetProvider = null, Rect? anchorDip = null)
     {
         HideTrayTooltip();
         _updateViewModel.Reevaluate();
@@ -483,7 +516,15 @@ public sealed class TrayController : IDisposable
         _popoverWindow.RefreshDisplay();
         _popoverWindow.Show();
         _popoverWindow.UpdateLayout();
-        WindowBoundsPersistence.PositionNearTaskbar(_popoverWindow);
+        if (anchorDip is Rect rect)
+        {
+            WindowBoundsPersistence.PositionNearRect(_popoverWindow, rect);
+        }
+        else
+        {
+            WindowBoundsPersistence.PositionNearTaskbar(_popoverWindow);
+        }
+
         _popoverWindow.Activate();
     }
 
@@ -558,7 +599,11 @@ public sealed class TrayController : IDisposable
                     _viewModel,
                     _antigravityViewModel,
                     _settings,
-                    openPopover: provider => ShowPopover(provider));
+                    togglePopover: (provider, anchorDip) => TogglePopover(provider, anchorDip),
+                    openDashboard: () => ShowDashboard(),
+                    openSettings: ShowSettings,
+                    refreshNow: () => _ = _viewModel.RefreshAllAsync(),
+                    quitApp: () => _lifecycle.Shutdown());
                 _floatingWidget.Closed += (_, _) => _floatingWidget = null;
                 _floatingWidget.Show();
             }

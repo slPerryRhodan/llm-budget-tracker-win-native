@@ -1,0 +1,159 @@
+using LLMBudgetTracker.Core.Models;
+using LLMBudgetTracker.Core.ViewModels;
+using Xunit;
+
+namespace LLMBudgetTracker.Tests;
+
+public sealed class TaskbarDockingTests
+{
+    [Fact]
+    public void TaskbarLayoutAndStyleOptions_RoundTripStorageWithDefaults()
+    {
+        var store = new InMemorySettingsStore();
+        Assert.Equal(TaskbarWidgetLayoutMode.HorizontalStrip, TaskbarWidgetLayoutModeExtensions.Load(store));
+        Assert.Equal(DockedWidgetVisualStyle.NativeTaskbarBlend, DockedWidgetVisualStyleExtensions.Load(store));
+
+        TaskbarWidgetLayoutMode.CompactStack.Save(store);
+        DockedWidgetVisualStyle.SmokedGlassPill.Save(store);
+
+        Assert.Equal(TaskbarWidgetLayoutMode.CompactStack, TaskbarWidgetLayoutModeExtensions.Load(store));
+        Assert.Equal(DockedWidgetVisualStyle.SmokedGlassPill, DockedWidgetVisualStyleExtensions.Load(store));
+    }
+
+    [Fact]
+    public void ComputeVerticalFit_CentersCleanlyInsideWin11AndWin10Taskbars()
+    {
+        var win11Taskbar = new LayoutRect(0, 1032, 1920, 48);
+        var (top11, height11) = TaskbarPlacementPolicy.ComputeVerticalFit(win11Taskbar);
+        Assert.InRange(height11, 34, 42);
+        Assert.Equal(win11Taskbar.Top + (win11Taskbar.Height - height11) / 2.0, top11, 3);
+
+        var win10Taskbar = new LayoutRect(0, 1040, 1920, 40);
+        var (top10, height10) = TaskbarPlacementPolicy.ComputeVerticalFit(win10Taskbar);
+        Assert.InRange(height10, 26, 36);
+        Assert.Equal(win10Taskbar.Top + (win10Taskbar.Height - height10) / 2.0, top10, 3);
+    }
+
+    [Fact]
+    public void ComputeAutoHorizontalLeft_PrefersEmptyGapJustLeftOfSystemTray()
+    {
+        var taskbar = new LayoutRect(0, 1032, 1920, 48);
+        var occupied = new List<LayoutRect>
+        {
+            new(0, 1032, 1920, 48),   // Full-bar container span -> ignored
+            new(12, 1036, 120, 40),   // Widgets button on far left
+            new(700, 1036, 520, 40),  // Centered Start + pinned app icons (700..1220)
+            new(1680, 1032, 240, 48)  // System tray + clock (1680..1920)
+        };
+
+        var left = TaskbarPlacementPolicy.ComputeAutoHorizontalLeft(
+            taskbar,
+            occupied,
+            widgetWidth: 180,
+            systemTrayLeft: 1680);
+
+        // Expect placed directly left of system tray (1680 - 8 gap - 180 width = 1492)
+        Assert.Equal(1680 - TaskbarPlacementPolicy.HorizontalGapPadding - 180, left, 3);
+    }
+
+    [Fact]
+    public void ComputeAutoHorizontalLeft_PicksOtherFittingGapWhenTraySideIsTooCrowded()
+    {
+        var taskbar = new LayoutRect(0, 1032, 1920, 48);
+        var occupied = new List<LayoutRect>
+        {
+            new(600, 1036, 1020, 40), // Pinned icons run up to 1620 (only ~60px before tray)
+            new(1680, 1032, 240, 48)  // System tray at 1680..1920
+        };
+
+        var left = TaskbarPlacementPolicy.ComputeAutoHorizontalLeft(
+            taskbar,
+            occupied,
+            widgetWidth: 200,
+            systemTrayLeft: 1680);
+
+        // Should fall back to the large left gap (8..592), right-aligned inside that gap (592 - 200 = 392)
+        Assert.True(left >= taskbar.Left + TaskbarPlacementPolicy.EdgePadding);
+        Assert.True(left + 200 <= 600 - TaskbarPlacementPolicy.HorizontalGapPadding + 0.1);
+    }
+
+    [Fact]
+    public void ClampHorizontalOffset_StaysWithinTaskbarPadding()
+    {
+        var taskbar = new LayoutRect(1920, 1032, 1920, 48);
+        Assert.Equal(TaskbarPlacementPolicy.EdgePadding, TaskbarPlacementPolicy.ClampHorizontalOffset(taskbar, -50, 160), 3);
+        Assert.Equal(1920 - 160 - TaskbarPlacementPolicy.EdgePadding, TaskbarPlacementPolicy.ClampHorizontalOffset(taskbar, 2500, 160), 3);
+        Assert.Equal(400, TaskbarPlacementPolicy.ClampHorizontalOffset(taskbar, 400, 160), 3);
+    }
+
+    [Fact]
+    public void DragDockAndUndockTransitions_HandleBottomAndTopTaskbars()
+    {
+        var bottomBar = new LayoutRect(0, 1032, 1920, 48);
+        Assert.True(TaskbarPlacementPolicy.ShouldDockOnRelease(new LayoutRect(1200, 1044, 120, 24), bottomBar));
+        Assert.False(TaskbarPlacementPolicy.ShouldDockOnRelease(new LayoutRect(1200, 960, 120, 24), bottomBar));
+
+        Assert.False(TaskbarPlacementPolicy.ShouldUndockFromTaskbar(1040, bottomBar));
+        Assert.False(TaskbarPlacementPolicy.ShouldUndockFromTaskbar(1015, bottomBar));
+        Assert.True(TaskbarPlacementPolicy.ShouldUndockFromTaskbar(995, bottomBar));
+
+        var topBar = new LayoutRect(0, 0, 1920, 48);
+        Assert.False(TaskbarPlacementPolicy.ShouldUndockFromTaskbar(60, topBar));
+        Assert.True(TaskbarPlacementPolicy.ShouldUndockFromTaskbar(80, topBar));
+    }
+
+    [Fact]
+    public void BudgetViewModel_EnforcesHideTrayIconsSafetyInvariantAndPersistsDockSettings()
+    {
+        var settings = new InMemorySettingsStore();
+        var secrets = new InMemorySecretStore();
+        var encrypted = new InMemoryEncryptedStore();
+        using var net = new FakeNetworkMonitor(connected: true);
+        var lifecycle = new FakeLifecycleService();
+
+        using (var vm = new BudgetViewModel(settings, secrets, encrypted, net, lifecycle, startTimerImmediately: false))
+        {
+            Assert.False(vm.HideSystemTrayIcons);
+            Assert.False(vm.FloatingWidgetEnabled);
+            Assert.False(vm.FloatingWidgetDockedToTaskbar);
+
+            // Hiding tray icons must automatically enable the widget so the app stays reachable.
+            vm.HideSystemTrayIcons = true;
+            Assert.True(vm.FloatingWidgetEnabled);
+            Assert.True(vm.HideSystemTrayIcons);
+
+            // Hiding the widget must automatically restore system tray icons.
+            vm.FloatingWidgetEnabled = false;
+            Assert.False(vm.HideSystemTrayIcons);
+
+            // Enabling taskbar docking must also enable the widget.
+            vm.FloatingWidgetDockedToTaskbar = true;
+            Assert.True(vm.FloatingWidgetEnabled);
+
+            vm.FloatingWidgetTaskbarLocked = true;
+            vm.TaskbarWidgetLayout = TaskbarWidgetLayoutMode.CompactStack;
+            vm.DockedWidgetStyle = DockedWidgetVisualStyle.SmokedGlassPill;
+            vm.HideSystemTrayIcons = true;
+        }
+
+        // Reload from settings store and verify persistence
+        using (var reloaded = new BudgetViewModel(settings, secrets, encrypted, net, lifecycle, startTimerImmediately: false))
+        {
+            Assert.True(reloaded.FloatingWidgetEnabled);
+            Assert.True(reloaded.FloatingWidgetDockedToTaskbar);
+            Assert.True(reloaded.FloatingWidgetTaskbarLocked);
+            Assert.Equal(TaskbarWidgetLayoutMode.CompactStack, reloaded.TaskbarWidgetLayout);
+            Assert.Equal(DockedWidgetVisualStyle.SmokedGlassPill, reloaded.DockedWidgetStyle);
+            Assert.True(reloaded.HideSystemTrayIcons);
+        }
+
+        // Guard against corrupt/stale persisted state where HideSystemTrayIcons=true but widget=false
+        settings.SetBool(StorageKeys.App.FloatingWidgetEnabled, false);
+        settings.SetBool(StorageKeys.App.HideSystemTrayIcons, true);
+        using (var guarded = new BudgetViewModel(settings, secrets, encrypted, net, lifecycle, startTimerImmediately: false))
+        {
+            Assert.False(guarded.FloatingWidgetEnabled);
+            Assert.False(guarded.HideSystemTrayIcons);
+        }
+    }
+}

@@ -149,12 +149,66 @@ public static class WindowBoundsPersistence
         popover.Top = top;
     }
 
+    /// <summary>
+    /// Positions a flyout popover anchored directly above (or below, for a top taskbar)
+    /// the given screen DIP rectangle (such as the docked or floating widget).
+    /// </summary>
+    public static void PositionNearRect(Window popover, Rect anchorDip)
+    {
+        var dpiScale = GetDpiScale(popover);
+        var centerPx = new System.Drawing.Point(
+            (int)((anchorDip.Left + anchorDip.Width / 2.0) * dpiScale.X),
+            (int)((anchorDip.Top + anchorDip.Height / 2.0) * dpiScale.Y));
+        var screen = Forms.Screen.FromPoint(centerPx);
+
+        var workLeft = screen.WorkingArea.Left / dpiScale.X;
+        var workTop = screen.WorkingArea.Top / dpiScale.Y;
+        var workRight = screen.WorkingArea.Right / dpiScale.X;
+        var workBottom = screen.WorkingArea.Bottom / dpiScale.Y;
+        var screenTop = screen.Bounds.Top / dpiScale.Y;
+
+        const double margin = 10;
+        var width = popover.ActualWidth > 0 ? popover.ActualWidth : popover.Width;
+        var height = popover.ActualHeight > 0 ? popover.ActualHeight : popover.MaxHeight;
+
+        var anchorCenterX = anchorDip.Left + anchorDip.Width / 2.0;
+        var left = Math.Clamp(
+            anchorCenterX - width / 2.0,
+            workLeft + margin,
+            Math.Max(workLeft + margin, workRight - width - margin));
+
+        var isTaskbarTop = workTop > screenTop + 10;
+        double top;
+        if (isTaskbarTop && anchorDip.Top <= workTop + 8)
+        {
+            top = Math.Max(workTop + margin, anchorDip.Bottom + margin);
+        }
+        else if (anchorDip.Top >= workBottom - 8)
+        {
+            // Anchored on bottom taskbar
+            top = Math.Max(workTop + margin, workBottom - height - margin);
+        }
+        else
+        {
+            // Floating anchor: prefer opening above if enough room, otherwise below
+            var aboveTop = anchorDip.Top - height - margin;
+            top = aboveTop >= workTop + margin
+                ? aboveTop
+                : Math.Min(Math.Max(workTop + margin, anchorDip.Bottom + margin), Math.Max(workTop + margin, workBottom - height - margin));
+        }
+
+        popover.Left = left;
+        popover.Top = top;
+    }
+
     public const double DefaultFloatingWidgetWidth = 118;
     public const double MinFloatingWidgetWidth = 72;
     public const double MaxFloatingWidgetWidth = 420;
     public const double DefaultFloatingWidgetHeight = 24;
     public const double MinFloatingWidgetHeight = 18;
     public const double MaxFloatingWidgetHeight = 180;
+    public const double MinDockedWidgetWidth = 76;
+    public const double MaxDockedWidgetWidth = 680;
 
     public static void RestoreFloatingWidgetPosition(Window widget, ISettingsStore settings)
     {
@@ -229,6 +283,57 @@ public static class WindowBoundsPersistence
         settings.SetDouble(StorageKeys.App.FloatingWidgetTop, widget.Top);
         settings.SetDouble(StorageKeys.App.FloatingWidgetWidth, widget.Width);
         settings.SetDouble(StorageKeys.App.FloatingWidgetHeight, widget.Height);
+    }
+
+    public static double? LoadDockedWidgetWidth(ISettingsStore settings)
+    {
+        var saved = settings.GetDouble(StorageKeys.App.FloatingWidgetDockedWidth);
+        return saved is double w ? Math.Clamp(w, MinDockedWidgetWidth, MaxDockedWidgetWidth) : null;
+    }
+
+    public static void SaveDockedWidgetWidth(double? width, ISettingsStore settings)
+    {
+        if (width is double w)
+        {
+            settings.SetDouble(StorageKeys.App.FloatingWidgetDockedWidth, Math.Clamp(w, MinDockedWidgetWidth, MaxDockedWidgetWidth));
+        }
+        else
+        {
+            settings.Remove(StorageKeys.App.FloatingWidgetDockedWidth);
+        }
+    }
+
+    public static double? LoadTaskbarOffsetX(ISettingsStore settings) =>
+        settings.GetDouble(StorageKeys.App.FloatingWidgetTaskbarOffsetX);
+
+    public static void SaveTaskbarOffsetX(double? offsetX, ISettingsStore settings)
+    {
+        if (offsetX is double x)
+        {
+            settings.SetDouble(StorageKeys.App.FloatingWidgetTaskbarOffsetX, x);
+        }
+        else
+        {
+            settings.Remove(StorageKeys.App.FloatingWidgetTaskbarOffsetX);
+        }
+    }
+
+    public static string? LoadTaskbarMonitor(ISettingsStore settings)
+    {
+        var raw = settings.GetString(StorageKeys.App.FloatingWidgetTaskbarMonitor);
+        return string.IsNullOrWhiteSpace(raw) ? null : raw;
+    }
+
+    public static void SaveTaskbarMonitor(string? monitorDeviceName, ISettingsStore settings)
+    {
+        if (!string.IsNullOrWhiteSpace(monitorDeviceName))
+        {
+            settings.SetString(StorageKeys.App.FloatingWidgetTaskbarMonitor, monitorDeviceName);
+        }
+        else
+        {
+            settings.Remove(StorageKeys.App.FloatingWidgetTaskbarMonitor);
+        }
     }
 
     private static bool TryParseBounds(string? raw, out double left, out double top, out double width, out double height)

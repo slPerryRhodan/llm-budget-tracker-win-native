@@ -239,9 +239,54 @@
                                Margin="0,0,0,10" />
 
                     <CheckBox x:Name="FloatingWidgetCheckBox"
-                              Content="Show Floating Mini Progress Bar Widget"
+                              Content="Show Progress Bar Widget (Floating or Taskbar-Docked)"
                               Margin="0,2,0,4"
                               Click="OnFloatingWidgetClick" />
+
+                    <CheckBox x:Name="DockToTaskbarCheckBox"
+                              Content="Dock Widget directly on the Windows Taskbar"
+                              Margin="22,0,0,6"
+                              Visibility="Collapsed"
+                              Click="OnDockToTaskbarClick" />
+
+                    <DockPanel x:Name="DockedLayoutRow"
+                               Margin="42,0,0,6"
+                               Visibility="Collapsed">
+                        <TextBlock DockPanel.Dock="Left"
+                                   Text="Taskbar Multi-Metric Layout"
+                                   VerticalAlignment="Center" />
+                        <ComboBox x:Name="DockedLayoutCombo"
+                                  DockPanel.Dock="Right"
+                                  Width="180"
+                                  SelectionChanged="OnDockedOptionsChanged" />
+                    </DockPanel>
+
+                    <DockPanel x:Name="DockedStyleRow"
+                               Margin="42,0,0,6"
+                               Visibility="Collapsed">
+                        <TextBlock DockPanel.Dock="Left"
+                                   Text="Taskbar Visual Style"
+                                   VerticalAlignment="Center" />
+                        <ComboBox x:Name="DockedStyleCombo"
+                                  DockPanel.Dock="Right"
+                                  Width="180"
+                                  SelectionChanged="OnDockedOptionsChanged" />
+                    </DockPanel>
+
+                    <DockPanel x:Name="DockedLockRow"
+                               Margin="42,0,0,8"
+                               Visibility="Collapsed">
+                        <CheckBox x:Name="TaskbarLockedCheckBox"
+                                  DockPanel.Dock="Left"
+                                  Content="Lock position on taskbar"
+                                  VerticalAlignment="Center"
+                                  Click="OnTaskbarLockedClick" />
+                        <Button x:Name="ResetTaskbarPositionButton"
+                                DockPanel.Dock="Right"
+                                Content="Auto-Position"
+                                Padding="10,3"
+                                Click="OnResetTaskbarPositionClick" />
+                    </DockPanel>
 
                     <CheckBox x:Name="FloatingWidgetTopmostCheckBox"
                               Content="Keep Floating Widget always on top of other windows"
@@ -253,7 +298,7 @@
                                Margin="22,0,0,8"
                                Visibility="Collapsed">
                         <TextBlock DockPanel.Dock="Left"
-                                   Text="Floating Widget Opacity"
+                                   Text="Widget Opacity"
                                    VerticalAlignment="Center" />
                         <StackPanel DockPanel.Dock="Right"
                                     Orientation="Horizontal"
@@ -276,9 +321,9 @@
                     </DockPanel>
 
                     <StackPanel x:Name="FloatingWidgetMetricsPanel"
-                                Margin="22,0,0,0"
+                                Margin="22,0,0,10"
                                 Visibility="Collapsed">
-                        <TextBlock Text="Floating Widget Rows" FontSize="12" Opacity="0.8" Margin="0,0,0,4" />
+                        <TextBlock Text="Widget Metrics" FontSize="12" Opacity="0.8" Margin="0,0,0,4" />
                         <WrapPanel>
                             <CheckBox x:Name="FloatMetricLiteLLM" Content="LiteLLM" Margin="0,0,12,4" Click="OnFloatingMetricsChanged" />
                             <CheckBox x:Name="FloatMetricGemini5h" Content="Gemini 5h" Margin="0,0,12,4" Click="OnFloatingMetricsChanged" />
@@ -287,6 +332,16 @@
                             <CheckBox x:Name="FloatMetric3pWeekly" Content="Claude/GPT Weekly" Margin="0,0,12,4" Click="OnFloatingMetricsChanged" />
                         </WrapPanel>
                     </StackPanel>
+
+                    <CheckBox x:Name="HideTrayIconsCheckBox"
+                              Content="Hide System Tray Icons (use progress bar widget only)"
+                              Margin="0,2,0,2"
+                              Click="OnHideTrayIconsClick" />
+                    <TextBlock Text="Automatically enables the widget while tray icons are hidden, and restores tray icons if you hide the widget."
+                               FontSize="11.5"
+                               Opacity="0.65"
+                               TextWrapping="Wrap"
+                               Margin="22,0,0,0" />
                 </StackPanel>
             </Border>
 

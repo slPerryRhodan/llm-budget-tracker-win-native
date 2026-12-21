@@ -1,3 +1,5 @@
+using System.Drawing;
+using System.Windows.Threading;
 using LLMBudgetTracker.Core.Services;
 using Forms = System.Windows.Forms;
 
@@ -5,7 +7,7 @@ namespace LLMBudgetTracker.App.Services;
 
 /// <summary>
 /// Displays native Windows 10/11 Action Center toast notifications using the active
-/// NotifyIcon balloon API (no extra WinRT TFM or package dependencies required).
+/// NotifyIcon balloon API (or a short-lived transient NotifyIcon when system tray icons are hidden).
 /// </summary>
 public sealed class WindowsNotificationService : INotificationService
 {
@@ -31,11 +33,46 @@ public sealed class WindowsNotificationService : INotificationService
     private void ShowCore(string title, string message, bool isWarning)
     {
         var icon = _iconProvider?.Invoke();
-        if (icon is null || !icon.Visible)
+        if (icon is not null && icon.Visible)
         {
+            TryShowBalloon(icon, title, message, isWarning);
             return;
         }
 
+        // System tray icons are hidden: spawn a short-lived NotifyIcon solely to dispatch the toast.
+        try
+        {
+            var transient = new Forms.NotifyIcon
+            {
+                Icon = LoadAppIcon(),
+                Text = "LLM Budget Tracker",
+                Visible = true
+            };
+
+            TryShowBalloon(transient, title, message, isWarning);
+
+            var cleanup = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
+            cleanup.Tick += (_, _) =>
+            {
+                cleanup.Stop();
+                try
+                {
+                    transient.Visible = false;
+                    transient.Dispose();
+                }
+                catch
+                {
+                }
+            };
+            cleanup.Start();
+        }
+        catch
+        {
+        }
+    }
+
+    private static void TryShowBalloon(Forms.NotifyIcon icon, string title, string message, bool isWarning)
+    {
         try
         {
             icon.ShowBalloonTip(
@@ -47,5 +84,26 @@ public sealed class WindowsNotificationService : INotificationService
         catch
         {
         }
+    }
+
+    private static Icon LoadAppIcon()
+    {
+        try
+        {
+            var exePath = Environment.ProcessPath;
+            if (!string.IsNullOrEmpty(exePath))
+            {
+                var extracted = Icon.ExtractAssociatedIcon(exePath);
+                if (extracted is not null)
+                {
+                    return extracted;
+                }
+            }
+        }
+        catch
+        {
+        }
+
+        return SystemIcons.Application;
     }
 }

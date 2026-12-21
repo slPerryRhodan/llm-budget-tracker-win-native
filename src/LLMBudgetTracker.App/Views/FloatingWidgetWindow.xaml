@@ -4,7 +4,7 @@
         Title="LLM Budget Widget"
         Width="118"
         MinWidth="72"
-        MaxWidth="420"
+        MaxWidth="680"
         Height="24"
         MinHeight="18"
         MaxHeight="180"
@@ -16,12 +16,14 @@
         Topmost="True">
 
     <Grid x:Name="RootGrid"
-          Background="Transparent"
+          Background="#01000000"
           ToolTipService.InitialShowDelay="350"
           ToolTipService.ShowDuration="15000"
           MouseEnter="OnRootMouseEnter"
           MouseLeave="OnRootMouseLeave"
           MouseLeftButtonDown="OnMouseLeftButtonDown"
+          MouseMove="OnRootMouseMove"
+          MouseLeftButtonUp="OnMouseLeftButtonUp"
           MouseRightButtonUp="OnMouseRightButtonUp">
         <Grid.ToolTip>
             <ToolTip Padding="10,7">
@@ -39,118 +41,15 @@
             </ToolTip>
         </Grid.ToolTip>
 
-        <!-- Frosted Acrylic tint overlay -->
+        <!-- Smoked glass surface (Floating / SmokedGlassPill) or Win11 hover highlight (NativeTaskbarBlend) -->
         <Border x:Name="GlassTintLayer"
                 CornerRadius="8" />
 
-        <!-- Slim 2px inner progress content area -->
-        <Grid x:Name="WidgetContent" Margin="2">
-            <!-- Single-row mode (compact pill) -->
-            <Grid x:Name="SingleRowContainer">
-                <!-- Recessed track + luminous gradient fill + glass sheen + leading glow -->
-                <Border x:Name="ProgressTrack"
-                    CornerRadius="6"
-                    ClipToBounds="True"
-                    Visibility="Collapsed">
-                <Grid>
-                    <!-- Multi-stop luminous gradient fill -->
-                    <Border x:Name="ProgressFill"
-                            HorizontalAlignment="Left"
-                            CornerRadius="5"
-                            ClipToBounds="True">
-                        <Grid>
-                            <!-- Subtle top-half glass sheen -->
-                            <Border x:Name="ProgressSheen"
-                                    VerticalAlignment="Top"
-                                    Height="10">
-                                <Border.Background>
-                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                        <GradientStop Color="#48FFFFFF" Offset="0" />
-                                        <GradientStop Color="#12FFFFFF" Offset="0.65" />
-                                        <GradientStop Color="#00FFFFFF" Offset="1" />
-                                    </LinearGradientBrush>
-                                </Border.Background>
-                            </Border>
-                        </Grid>
-                    </Border>
+        <!-- Dynamic content host populated by the active IWidgetLayoutRenderer -->
+        <ContentPresenter x:Name="LayoutContentHost"
+                          Margin="2" />
 
-                    <!-- Soft luminous glow at the leading edge of the fill -->
-                    <Border x:Name="ProgressLeadingGlow"
-                            HorizontalAlignment="Left"
-                            Width="10"
-                            IsHitTestVisible="False"
-                            Visibility="Collapsed">
-                        <Border.Effect>
-                            <BlurEffect Radius="7" />
-                        </Border.Effect>
-                    </Border>
-                </Grid>
-            </Border>
-
-            <!-- Foreground indicator + budget text -->
-            <StackPanel Orientation="Horizontal"
-                        HorizontalAlignment="Center"
-                        VerticalAlignment="Center"
-                        IsHitTestVisible="False">
-                <!-- Circular Ring indicator -->
-                <Canvas x:Name="RingContainer"
-                        Width="14"
-                        Height="14"
-                        Margin="0,0,5,0"
-                        VerticalAlignment="Center"
-                        Visibility="Collapsed">
-                    <Ellipse x:Name="RingTrack"
-                             Width="12"
-                             Height="12"
-                             Canvas.Left="1"
-                             Canvas.Top="1"
-                             StrokeThickness="2" />
-                    <Path x:Name="RingArc"
-                          StrokeThickness="2"
-                          StrokeStartLineCap="Round"
-                          StrokeEndLineCap="Round" />
-                </Canvas>
-
-                <!-- Glowing Status Dot indicator -->
-                <Ellipse x:Name="StatusDot"
-                         Width="7"
-                         Height="7"
-                         Margin="0,0,5,0"
-                         Visibility="Collapsed">
-                    <Ellipse.Effect>
-                        <DropShadowEffect x:Name="DotGlowEffect"
-                                          BlurRadius="6"
-                                          ShadowDepth="0"
-                                          Opacity="0.85" />
-                    </Ellipse.Effect>
-                </Ellipse>
-
-                <TextBlock x:Name="BudgetLabel"
-                           Text="$--"
-                           FontFamily="Cascadia Mono, Consolas, Segoe UI"
-                           FontWeight="SemiBold"
-                           FontSize="11.5"
-                           Foreground="White"
-                           VerticalAlignment="Center">
-                    <TextBlock.Effect>
-                        <DropShadowEffect x:Name="LabelShadowEffect"
-                                          BlurRadius="4"
-                                          ShadowDepth="1"
-                                          Direction="270"
-                                          Opacity="0.65"
-                                          Color="#000000" />
-                    </TextBlock.Effect>
-                </TextBlock>
-            </StackPanel>
-            </Grid>
-
-            <!-- Multi-row stacked mode (when 2+ metrics are active) -->
-            <UniformGrid x:Name="MultiRowGrid"
-                         Columns="1"
-                         Visibility="Collapsed" />
-        </Grid>
-
-        <!-- Crisp 1px top-to-bottom specular glass rim -->
+        <!-- Crisp 1px top-to-bottom specular glass rim (hidden in NativeTaskbarBlend mode) -->
         <Border x:Name="SpecularRimBorder"
                 CornerRadius="8"
                 BorderThickness="1"
@@ -162,6 +61,7 @@
                VerticalAlignment="Top"
                Cursor="SizeNS"
                Opacity="0"
+               DragStarted="OnResizeDragStarted"
                DragDelta="OnTopResizeDragDelta"
                DragCompleted="OnResizeDragCompleted" />
         <Thumb x:Name="BottomResizeThumb"
@@ -169,6 +69,7 @@
                VerticalAlignment="Bottom"
                Cursor="SizeNS"
                Opacity="0"
+               DragStarted="OnResizeDragStarted"
                DragDelta="OnBottomResizeDragDelta"
                DragCompleted="OnResizeDragCompleted" />
         <Thumb x:Name="LeftResizeThumb"
@@ -176,6 +77,7 @@
                HorizontalAlignment="Left"
                Cursor="SizeWE"
                Opacity="0"
+               DragStarted="OnResizeDragStarted"
                DragDelta="OnLeftResizeDragDelta"
                DragCompleted="OnResizeDragCompleted" />
         <Thumb x:Name="RightResizeThumb"
@@ -183,6 +85,7 @@
                HorizontalAlignment="Right"
                Cursor="SizeWE"
                Opacity="0"
+               DragStarted="OnResizeDragStarted"
                DragDelta="OnRightResizeDragDelta"
                DragCompleted="OnResizeDragCompleted" />
 
@@ -194,6 +97,7 @@
                VerticalAlignment="Top"
                Cursor="SizeNWSE"
                Opacity="0"
+               DragStarted="OnResizeDragStarted"
                DragDelta="OnTopLeftResizeDragDelta"
                DragCompleted="OnResizeDragCompleted" />
         <Thumb x:Name="TopRightResizeThumb"
@@ -203,6 +107,7 @@
                VerticalAlignment="Top"
                Cursor="SizeNESW"
                Opacity="0"
+               DragStarted="OnResizeDragStarted"
                DragDelta="OnTopRightResizeDragDelta"
                DragCompleted="OnResizeDragCompleted" />
         <Thumb x:Name="BottomLeftResizeThumb"
@@ -212,6 +117,7 @@
                VerticalAlignment="Bottom"
                Cursor="SizeNESW"
                Opacity="0"
+               DragStarted="OnResizeDragStarted"
                DragDelta="OnBottomLeftResizeDragDelta"
                DragCompleted="OnResizeDragCompleted" />
         <Thumb x:Name="BottomRightResizeThumb"
@@ -221,6 +127,7 @@
                VerticalAlignment="Bottom"
                Cursor="SizeNWSE"
                Opacity="0"
+               DragStarted="OnResizeDragStarted"
                DragDelta="OnBottomRightResizeDragDelta"
                DragCompleted="OnResizeDragCompleted" />
     </Grid>

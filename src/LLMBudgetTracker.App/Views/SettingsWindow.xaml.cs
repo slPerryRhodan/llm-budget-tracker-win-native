@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using LLMBudgetTracker.App.Services;
 using LLMBudgetTracker.Core.Models;
 using LLMBudgetTracker.Core.Services;
 using LLMBudgetTracker.Core.ViewModels;
@@ -65,7 +66,15 @@ public partial class SettingsWindow : Window
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(BudgetViewModel.FloatingWidgetOpacity) or nameof(BudgetViewModel.FloatingWidgetTopmost) or nameof(BudgetViewModel.FloatingWidgetEnabled))
+        if (e.PropertyName is
+            nameof(BudgetViewModel.FloatingWidgetOpacity) or
+            nameof(BudgetViewModel.FloatingWidgetTopmost) or
+            nameof(BudgetViewModel.FloatingWidgetEnabled) or
+            nameof(BudgetViewModel.FloatingWidgetDockedToTaskbar) or
+            nameof(BudgetViewModel.FloatingWidgetTaskbarLocked) or
+            nameof(BudgetViewModel.TaskbarWidgetLayout) or
+            nameof(BudgetViewModel.DockedWidgetStyle) or
+            nameof(BudgetViewModel.HideSystemTrayIcons))
         {
             Dispatcher.BeginInvoke(SyncFloatingWidgetControls);
         }
@@ -75,7 +84,14 @@ public partial class SettingsWindow : Window
     {
         _suppressEvents = true;
         FloatingWidgetCheckBox.IsChecked = _viewModel.FloatingWidgetEnabled;
+        DockToTaskbarCheckBox.IsChecked = _viewModel.FloatingWidgetDockedToTaskbar;
+        TaskbarLockedCheckBox.IsChecked = _viewModel.FloatingWidgetTaskbarLocked;
+        DockedLayoutCombo.SelectedItem = ((IList<EnumOption<TaskbarWidgetLayoutMode>>)DockedLayoutCombo.ItemsSource)
+            .FirstOrDefault(o => o.Value == _viewModel.TaskbarWidgetLayout);
+        DockedStyleCombo.SelectedItem = ((IList<EnumOption<DockedWidgetVisualStyle>>)DockedStyleCombo.ItemsSource)
+            .FirstOrDefault(o => o.Value == _viewModel.DockedWidgetStyle);
         FloatingWidgetTopmostCheckBox.IsChecked = _viewModel.FloatingWidgetTopmost;
+        HideTrayIconsCheckBox.IsChecked = _viewModel.HideSystemTrayIcons;
         var pct = Math.Round(_viewModel.FloatingWidgetOpacity * 100.0);
         FloatingWidgetOpacitySlider.Value = pct;
         FloatingWidgetOpacityText.Text = $"{pct.ToString("F0", CultureInfo.InvariantCulture)}%";
@@ -120,6 +136,16 @@ public partial class SettingsWindow : Window
             .Select(p => new EnumOption<MenuBarLinePosition>(p, p.Label()))
             .ToList();
         LinePositionCombo.DisplayMemberPath = nameof(EnumOption<MenuBarLinePosition>.Label);
+
+        DockedLayoutCombo.ItemsSource = Enum.GetValues<TaskbarWidgetLayoutMode>()
+            .Select(m => new EnumOption<TaskbarWidgetLayoutMode>(m, m.Label()))
+            .ToList();
+        DockedLayoutCombo.DisplayMemberPath = nameof(EnumOption<TaskbarWidgetLayoutMode>.Label);
+
+        DockedStyleCombo.ItemsSource = Enum.GetValues<DockedWidgetVisualStyle>()
+            .Select(s => new EnumOption<DockedWidgetVisualStyle>(s, s.Label()))
+            .ToList();
+        DockedStyleCombo.DisplayMemberPath = nameof(EnumOption<DockedWidgetVisualStyle>.Label);
 
         _suppressEvents = false;
     }
@@ -173,7 +199,14 @@ public partial class SettingsWindow : Window
         DisplayModeCombo.SelectedItem = ((IList<EnumOption<MenuBarDisplayMode>>)DisplayModeCombo.ItemsSource)
             .FirstOrDefault(o => o.Value == _viewModel.DisplayMode);
         FloatingWidgetCheckBox.IsChecked = _viewModel.FloatingWidgetEnabled;
+        DockToTaskbarCheckBox.IsChecked = _viewModel.FloatingWidgetDockedToTaskbar;
+        TaskbarLockedCheckBox.IsChecked = _viewModel.FloatingWidgetTaskbarLocked;
+        DockedLayoutCombo.SelectedItem = ((IList<EnumOption<TaskbarWidgetLayoutMode>>)DockedLayoutCombo.ItemsSource)
+            .FirstOrDefault(o => o.Value == _viewModel.TaskbarWidgetLayout);
+        DockedStyleCombo.SelectedItem = ((IList<EnumOption<DockedWidgetVisualStyle>>)DockedStyleCombo.ItemsSource)
+            .FirstOrDefault(o => o.Value == _viewModel.DockedWidgetStyle);
         FloatingWidgetTopmostCheckBox.IsChecked = _viewModel.FloatingWidgetTopmost;
+        HideTrayIconsCheckBox.IsChecked = _viewModel.HideSystemTrayIcons;
         var opacityPct = Math.Round(_viewModel.FloatingWidgetOpacity * 100.0);
         FloatingWidgetOpacitySlider.Value = opacityPct;
         FloatingWidgetOpacityText.Text = $"{opacityPct.ToString("F0", CultureInfo.InvariantCulture)}%";
@@ -350,6 +383,45 @@ public partial class SettingsWindow : Window
         UpdateDisplayRowVisibility();
     }
 
+    private void OnDockToTaskbarClick(object sender, RoutedEventArgs e)
+    {
+        _viewModel.FloatingWidgetDockedToTaskbar = DockToTaskbarCheckBox.IsChecked == true;
+        UpdateDisplayRowVisibility();
+    }
+
+    private void OnDockedOptionsChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressEvents) return;
+        if (DockedLayoutCombo.SelectedItem is EnumOption<TaskbarWidgetLayoutMode> layout)
+        {
+            WindowBoundsPersistence.SaveDockedWidgetWidth(null, _settings);
+            _viewModel.TaskbarWidgetLayout = layout.Value;
+        }
+
+        if (DockedStyleCombo.SelectedItem is EnumOption<DockedWidgetVisualStyle> style)
+        {
+            _viewModel.DockedWidgetStyle = style.Value;
+        }
+
+        UpdateDisplayRowVisibility();
+    }
+
+    private void OnTaskbarLockedClick(object sender, RoutedEventArgs e) =>
+        _viewModel.FloatingWidgetTaskbarLocked = TaskbarLockedCheckBox.IsChecked == true;
+
+    private void OnResetTaskbarPositionClick(object sender, RoutedEventArgs e)
+    {
+        WindowBoundsPersistence.SaveTaskbarOffsetX(null, _settings);
+        WindowBoundsPersistence.SaveDockedWidgetWidth(null, _settings);
+        _viewModel.RequestTaskbarAutoPosition();
+    }
+
+    private void OnHideTrayIconsClick(object sender, RoutedEventArgs e)
+    {
+        _viewModel.HideSystemTrayIcons = HideTrayIconsCheckBox.IsChecked == true;
+        UpdateDisplayRowVisibility();
+    }
+
     private void OnFloatingWidgetTopmostClick(object sender, RoutedEventArgs e) =>
         _viewModel.FloatingWidgetTopmost = FloatingWidgetTopmostCheckBox.IsChecked == true;
 
@@ -375,16 +447,24 @@ public partial class SettingsWindow : Window
 
     private void UpdateDisplayRowVisibility()
     {
+        var widgetOn = _viewModel.FloatingWidgetEnabled;
+        var docked = widgetOn && _viewModel.FloatingWidgetDockedToTaskbar;
+        var showOpacity = widgetOn && (!docked || _viewModel.DockedWidgetStyle == DockedWidgetVisualStyle.SmokedGlassPill);
+
         LinePositionRow.Visibility = _viewModel.IconStyle == MenuBarIconStyle.Line
             ? Visibility.Visible
             : Visibility.Collapsed;
-        FloatingWidgetTopmostCheckBox.Visibility = _viewModel.FloatingWidgetEnabled
+        DockToTaskbarCheckBox.Visibility = widgetOn ? Visibility.Visible : Visibility.Collapsed;
+        DockedLayoutRow.Visibility = docked ? Visibility.Visible : Visibility.Collapsed;
+        DockedStyleRow.Visibility = docked ? Visibility.Visible : Visibility.Collapsed;
+        DockedLockRow.Visibility = docked ? Visibility.Visible : Visibility.Collapsed;
+        FloatingWidgetTopmostCheckBox.Visibility = widgetOn && !docked
             ? Visibility.Visible
             : Visibility.Collapsed;
-        FloatingWidgetOpacityRow.Visibility = _viewModel.FloatingWidgetEnabled
+        FloatingWidgetOpacityRow.Visibility = showOpacity
             ? Visibility.Visible
             : Visibility.Collapsed;
-        FloatingWidgetMetricsPanel.Visibility = _viewModel.FloatingWidgetEnabled
+        FloatingWidgetMetricsPanel.Visibility = widgetOn
             ? Visibility.Visible
             : Visibility.Collapsed;
     }

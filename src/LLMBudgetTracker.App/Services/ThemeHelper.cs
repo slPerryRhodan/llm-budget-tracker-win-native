@@ -33,4 +33,24 @@ public static class ThemeHelper
             return true;
         }
     }
+
+    /// <summary>
+    /// Resolves whether the Windows taskbar itself is rendering in Dark theme
+    /// (controlled separately from app theme via SystemUsesLightTheme).
+    /// </summary>
+    public static bool IsDarkTaskbarTheme()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(
+                @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+                writable: false);
+            var val = key?.GetValue("SystemUsesLightTheme");
+            return !(val is int intVal && intVal != 0);
+        }
+        catch
+        {
+            return true;
+        }
+    }
 }

@@ -1,91 +1,123 @@
 using System.ComponentModel;
 using System.Globalization;
-using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
-using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using System.Windows.Media.Effects;
 using LLMBudgetTracker.App.Services;
 using LLMBudgetTracker.Core.Models;
 using LLMBudgetTracker.Core.Services;
 using LLMBudgetTracker.Core.ViewModels;
 using Microsoft.Win32;
+using Forms = System.Windows.Forms;
 using MediaColor = System.Windows.Media.Color;
 using WpfPoint = System.Windows.Point;
-using WpfSize = System.Windows.Size;
 
 namespace LLMBudgetTracker.App.Views;
 
 /// <summary>
-/// Slim, luminous, per-pixel transparent floating progress bar widget supporting
-/// true 0%-100% opacity (including content) with smooth hover reveal, 4-edge/4-corner
-/// resizing, proportional content scaling, 4-color pacing gradients, screen-edge snapping,
-/// and on-demand Always on Top pinning.
+/// Slim, luminous progress bar widget supporting both free-floating desktop mode
+/// and native Windows taskbar docking (with auto empty-space placement, horizontal
+/// drag repositioning, drag-to-dock / drag-to-undock, selectable multi-metric layouts,
+/// and Native Taskbar Blend or Smoked Glass Pill styling).
 /// </summary>
 public partial class FloatingWidgetWindow : Window
 {
-    private const int GwlExStyle = -20;
-    private const int WsExToolWindow = 0x00000080;
-
-    // Keeps hit-testing alive at 0% slider opacity (alpha >= 2/255, visually invisible)
-    // so Hover Reveal still works reliably even when set to 0%.
     private const double MinHitTestOpacity = 0.008;
     private const double HoverRevealOpacity = 0.90;
+    private const int DockDragThresholdPx = 6;
 
     private readonly BudgetViewModel _viewModel;
     private readonly AntigravityViewModel _antigravityViewModel;
     private readonly ISettingsStore _settings;
-    private readonly Action<ProviderKind?> _openPopover;
+    private readonly Action<ProviderKind?, Rect?> _togglePopover;
+    private readonly Action _openDashboard;
+    private readonly Action _openSettings;
+    private readonly Action _refreshNow;
+    private readonly Action _quitApp;
+    private readonly TaskbarDockController _dockController;
 
     private bool _isHovered;
     private bool _isContextMenuOpen;
     private int _lastRowCount = 1;
+    private bool _lastDockedState;
+
+    // Docked pointer interaction state (click vs horizontal drag vs vertical undock)
+    private bool _isPointerDownDocked;
+    private bool _isDraggingDocked;
+    private System.Drawing.Point _dockDragStartMousePx;
+    private double _dockDragStartOffsetXDip;
+    private double _dockDragCurrentOffsetXDip;
+    private TaskbarDescriptor? _dockDragTaskbar;
 
     public FloatingWidgetWindow(
         BudgetViewModel viewModel,
         AntigravityViewModel antigravityViewModel,
         ISettingsStore settings,
-        Action<ProviderKind?> openPopover)
+        Action<ProviderKind?, Rect?> togglePopover,
+        Action openDashboard,
+        Action openSettings,
+        Action refreshNow,
+        Action quitApp)
     {
         InitializeComponent();
         _viewModel = viewModel;
         _antigravityViewModel = antigravityViewModel;
         _settings = settings;
-        _openPopover = openPopover;
+        _togglePopover = togglePopover;
+        _openDashboard = openDashboard;
+        _openSettings = openSettings;
+        _refreshNow = refreshNow;
+        _quitApp = quitApp;
+
+        _dockController = new TaskbarDockController(this);
+        _lastDockedState = _viewModel.FloatingWidgetDockedToTaskbar;
 
         WindowBoundsPersistence.RestoreFloatingWidgetPosition(this, _settings);
 
         SourceInitialized += OnSourceInitialized;
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
+        _viewModel.TaskbarAutoPositionRequested += OnTaskbarAutoPositionRequested;
         _antigravityViewModel.PropertyChanged += OnAnyProviderPropertyChanged;
         SystemEvents.UserPreferenceChanged += OnSystemPreferenceChanged;
+        SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
         SizeChanged += (_, _) => UpdateVisuals();
         Closed += (_, _) =>
         {
+            _dockController.Dispose();
             _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+            _viewModel.TaskbarAutoPositionRequested -= OnTaskbarAutoPositionRequested;
             _antigravityViewModel.PropertyChanged -= OnAnyProviderPropertyChanged;
             SystemEvents.UserPreferenceChanged -= OnSystemPreferenceChanged;
+            SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         };
 
+        UpdateResizeHandlesForMode();
         UpdateVisuals();
         ApplyWindowOpacity(animate: false);
     }
 
+    private bool IsDocked => _viewModel.FloatingWidgetDockedToTaskbar;
+
+    private bool UsesNativeTaskbarBlend =>
+        IsDocked && _viewModel.DockedWidgetStyle == DockedWidgetVisualStyle.NativeTaskbarBlend;
+
     private void OnAnyProviderPropertyChanged(object? sender, PropertyChangedEventArgs e) =>
-        Dispatcher.BeginInvoke(UpdateVisuals);
+        Dispatcher.BeginInvoke(() =>
+        {
+            UpdateVisuals();
+            if (IsDocked)
+            {
+                _dockController.ReconcileNow(forceLayout: false);
+            }
+        });
 
     private void OnSourceInitialized(object? sender, EventArgs e)
     {
-        var hwnd = new WindowInteropHelper(this).Handle;
-        if (hwnd != IntPtr.Zero)
-        {
-            var exStyle = GetWindowLong(hwnd, GwlExStyle);
-            _ = SetWindowLong(hwnd, GwlExStyle, exStyle | WsExToolWindow);
-        }
+        _dockController.Attach();
+        SyncDockingMode(forceLayout: true);
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -94,6 +126,33 @@ public partial class FloatingWidgetWindow : Window
         {
             if (e.PropertyName == nameof(BudgetViewModel.FloatingWidgetOpacity))
             {
+                ApplyWindowOpacity(animate: false);
+                return;
+            }
+
+            if (e.PropertyName == nameof(BudgetViewModel.FloatingWidgetDockedToTaskbar))
+            {
+                HandleDockModeTransition();
+                return;
+            }
+
+            if (e.PropertyName is
+                nameof(BudgetViewModel.TaskbarWidgetLayout) or
+                nameof(BudgetViewModel.FloatingWidgetMetrics) or
+                nameof(BudgetViewModel.IconStyle))
+            {
+                UpdateVisuals();
+                if (IsDocked)
+                {
+                    _dockController.ReconcileNow(forceLayout: true);
+                }
+
+                return;
+            }
+
+            if (e.PropertyName == nameof(BudgetViewModel.DockedWidgetStyle))
+            {
+                UpdateVisuals();
                 ApplyWindowOpacity(animate: false);
                 return;
             }
@@ -108,6 +167,120 @@ public partial class FloatingWidgetWindow : Window
         {
             Dispatcher.BeginInvoke(UpdateVisuals);
         }
+    }
+
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            _dockController.InvalidateUiaCache();
+            if (IsDocked)
+            {
+                _dockController.ReconcileNow(forceLayout: true);
+            }
+        });
+    }
+
+    private void OnTaskbarAutoPositionRequested()
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            WindowBoundsPersistence.SaveTaskbarOffsetX(null, _settings);
+            WindowBoundsPersistence.SaveDockedWidgetWidth(null, _settings);
+            _dockController.UpdateCustomPosition(WindowBoundsPersistence.LoadTaskbarMonitor(_settings), null);
+            if (IsDocked)
+            {
+                _dockController.ReconcileNow(forceLayout: true);
+            }
+        });
+    }
+
+    private void HandleDockModeTransition()
+    {
+        var nowDocked = IsDocked;
+        if (_lastDockedState == nowDocked)
+        {
+            SyncDockingMode(forceLayout: true);
+            return;
+        }
+
+        if (!nowDocked && _lastDockedState)
+        {
+            // Leaving docked mode -> restore floating dimensions cleanly.
+            _dockController.Configure(false, null, null, _ => Width, (_, _, _) => { });
+            WindowBoundsPersistence.RestoreFloatingWidgetPosition(this, _settings);
+            Topmost = _viewModel.FloatingWidgetTopmost;
+        }
+        else if (nowDocked && !_lastDockedState)
+        {
+            // Entering docked mode via Settings/menu: save floating bounds only if not currently over a taskbar.
+            var source = PresentationSource.FromVisual(this);
+            var dpiX = source?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
+            var dpiY = source?.CompositionTarget?.TransformToDevice.M22 ?? 1.0;
+            var cx = (int)Math.Round((Left + Width / 2.0) * dpiX);
+            var cy = (int)Math.Round((Top + Height / 2.0) * dpiY);
+            if (TaskbarDockController.FindTaskbarContainingPhysicalPoint(cx, cy) is null)
+            {
+                WindowBoundsPersistence.SaveFloatingWidgetPosition(this, _settings);
+            }
+        }
+
+        _lastDockedState = nowDocked;
+        UpdateResizeHandlesForMode();
+        SyncDockingMode(forceLayout: true);
+        UpdateVisuals();
+        ApplyWindowOpacity(animate: false);
+    }
+
+    private void SyncDockingMode(bool forceLayout)
+    {
+        if (IsDocked)
+        {
+            Topmost = true;
+            _dockController.Configure(
+                isDocked: true,
+                monitorDeviceName: WindowBoundsPersistence.LoadTaskbarMonitor(_settings),
+                customOffsetXDip: WindowBoundsPersistence.LoadTaskbarOffsetX(_settings),
+                widthProvider: ResolveDesiredDockedWidth,
+                onDockedGeometryChanged: (_, _, _) => Dispatcher.BeginInvoke(UpdateVisuals));
+
+            if (forceLayout)
+            {
+                _dockController.ReconcileNow(forceLayout: true);
+            }
+        }
+        else
+        {
+            _dockController.Configure(false, null, null, _ => Width, (_, _, _) => { });
+            Topmost = _viewModel.FloatingWidgetTopmost;
+        }
+    }
+
+    private double ResolveDesiredDockedWidth(double taskbarHeightDip)
+    {
+        var savedDockedWidth = WindowBoundsPersistence.LoadDockedWidgetWidth(_settings);
+        if (savedDockedWidth is double explicitWidth)
+        {
+            return explicitWidth;
+        }
+
+        var rows = CollectActiveRows();
+        var renderer = WidgetLayoutFactory.Resolve(isDocked: true, _viewModel.TaskbarWidgetLayout);
+        return renderer.MeasurePreferredDockedWidth(rows, taskbarHeightDip, _viewModel.IconStyle);
+    }
+
+    private void UpdateResizeHandlesForMode()
+    {
+        var verticalAndCorner = IsDocked ? Visibility.Collapsed : Visibility.Visible;
+        TopResizeThumb.Visibility = verticalAndCorner;
+        BottomResizeThumb.Visibility = verticalAndCorner;
+        TopLeftResizeThumb.Visibility = verticalAndCorner;
+        TopRightResizeThumb.Visibility = verticalAndCorner;
+        BottomLeftResizeThumb.Visibility = verticalAndCorner;
+        BottomRightResizeThumb.Visibility = verticalAndCorner;
+
+        LeftResizeThumb.Visibility = Visibility.Visible;
+        RightResizeThumb.Visibility = Visibility.Visible;
     }
 
     private void OnRootMouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
@@ -126,6 +299,14 @@ public partial class FloatingWidgetWindow : Window
 
     private void ApplyWindowOpacity(bool animate)
     {
+        // Native Taskbar Blend always stays at 100% window opacity so text and bars stay sharp on the taskbar.
+        if (UsesNativeTaskbarBlend)
+        {
+            BeginAnimation(OpacityProperty, null);
+            Opacity = 1.0;
+            return;
+        }
+
         var sliderOpacity = Math.Clamp(_viewModel.FloatingWidgetOpacity, 0.0, 1.0);
         var restingOpacity = Math.Max(sliderOpacity, MinHitTestOpacity);
         var targetOpacity = (_isHovered && !_isContextMenuOpen)
@@ -161,7 +342,6 @@ public partial class FloatingWidgetWindow : Window
             _viewModel.FloatingWidgetMetrics,
             _viewModel.ShowRemaining));
 
-        // Fallback if user unchecked everything: show whichever provider is active.
         if (rows.Count == 0)
         {
             if (_antigravityViewModel.IsEnabled)
@@ -200,280 +380,360 @@ public partial class FloatingWidgetWindow : Window
 
     private void UpdateVisuals()
     {
-        Topmost = _viewModel.FloatingWidgetTopmost;
+        Topmost = IsDocked || _viewModel.FloatingWidgetTopmost;
 
         var rows = CollectActiveRows();
         var rowCount = Math.Max(1, rows.Count);
-        if (rowCount != _lastRowCount)
+        if (!IsDocked && rowCount != _lastRowCount)
         {
-            var recommendedHeight = Math.Clamp(rowCount * 22.0 + 4.0, WindowBoundsPersistence.MinFloatingWidgetHeight, WindowBoundsPersistence.MaxFloatingWidgetHeight);
+            var recommendedHeight = Math.Clamp(
+                rowCount * 22.0 + 4.0,
+                WindowBoundsPersistence.MinFloatingWidgetHeight,
+                WindowBoundsPersistence.MaxFloatingWidgetHeight);
             if ((rowCount > 1 && Height < recommendedHeight - 2.0) || (rowCount == 1 && _lastRowCount > 1))
             {
                 Height = rowCount == 1 ? WindowBoundsPersistence.DefaultFloatingWidgetHeight : recommendedHeight;
             }
+
+            _lastRowCount = rowCount;
+        }
+        else if (IsDocked)
+        {
             _lastRowCount = rowCount;
         }
 
-        var isDark = ThemeHelper.IsDarkAppTheme(this);
+        var isNativeBlend = UsesNativeTaskbarBlend;
+        var isDark = IsDocked ? ThemeHelper.IsDarkTaskbarTheme() : ThemeHelper.IsDarkAppTheme(this);
         var worstStatus = rows.Select(r => r.PacingStatus).OrderByDescending(StatusSeverity).FirstOrDefault();
         var primaryRow = rows[0];
-        var palette = GetPalette(rowCount == 1 ? primaryRow.PacingStatus : worstStatus);
-        var progress = Math.Clamp(primaryRow.Progress, 0.0, 1.0);
+        var palette = WidgetMetricCardBuilder.GetPalette(rowCount == 1 ? primaryRow.PacingStatus : worstStatus);
 
         var width = ActualWidth > 0 ? ActualWidth : Width;
         var height = ActualHeight > 0 ? ActualHeight : Height;
-        var outerRadius = Math.Clamp(Math.Min(height, 32.0) * 0.30, 5.0, 10.0);
-        var innerWidth = Math.Max(10.0, width - 4.0);
-        var innerHeight = Math.Max(10.0, height - 4.0);
-        var innerRadius = Math.Clamp(outerRadius - 2.0, 3.0, 8.0);
+        var outerRadius = isNativeBlend
+            ? 6.0
+            : Math.Clamp(Math.Min(height, 32.0) * 0.30, 5.0, 10.0);
+        var innerMargin = isNativeBlend ? 3.0 : 2.0;
+        LayoutContentHost.Margin = new Thickness(innerMargin);
 
-        // 1. Sleek status-tinted smoked/frosted glass surface
-        // In multi-row mode keep the outer shell neutral smoked glass so each row carries
-        // its own independent status tint without one red/orange row bleeding into green rows.
+        var innerWidth = Math.Max(10.0, width - innerMargin * 2.0);
+        var innerHeight = Math.Max(10.0, height - innerMargin * 2.0);
+        var innerRadius = Math.Clamp(outerRadius - 1.5, 3.0, 8.0);
+
+        // 1. Outer shell: Native Taskbar Blend vs Smoked Glass Pill
         GlassTintLayer.CornerRadius = new CornerRadius(outerRadius);
-        var glassStart = rowCount > 1
-            ? (isDark ? MediaColor.FromRgb(22, 26, 33) : MediaColor.FromRgb(248, 250, 252))
-            : (isDark
-                ? BlendColor(MediaColor.FromRgb(22, 26, 33), palette.Mid, 0.16)
-                : BlendColor(MediaColor.FromRgb(248, 250, 252), palette.Mid, 0.12));
-        var glassEnd = isDark
-            ? MediaColor.FromRgb(16, 19, 25)
-            : MediaColor.FromRgb(236, 241, 248);
-
-        GlassTintLayer.Background = new LinearGradientBrush
+        if (isNativeBlend)
         {
-            StartPoint = new WpfPoint(0, 0),
-            EndPoint = new WpfPoint(1, 1),
-            GradientStops =
-            [
-                new GradientStop(MediaColor.FromArgb(isDark ? (byte)224 : (byte)238, glassStart.R, glassStart.G, glassStart.B), 0.0),
-                new GradientStop(MediaColor.FromArgb(isDark ? (byte)216 : (byte)232, glassEnd.R, glassEnd.G, glassEnd.B), 1.0)
-            ]
-        };
-
-        // 2. Specular glass rim
-        SpecularRimBorder.CornerRadius = new CornerRadius(outerRadius);
-        var topRimAlpha = (byte)(_isHovered ? (isDark ? 155 : 240) : (isDark ? 95 : 195));
-        var midRimAlpha = (byte)(_isHovered ? 135 : 70);
-        var bottomRimAlpha = (byte)(_isHovered ? (isDark ? 65 : 72) : (isDark ? 32 : 42));
-        SpecularRimBorder.BorderBrush = new LinearGradientBrush
+            GlassTintLayer.Background = _isHovered
+                ? new SolidColorBrush(isDark
+                    ? MediaColor.FromArgb(26, 255, 255, 255)
+                    : MediaColor.FromArgb(18, 15, 23, 42))
+                : System.Windows.Media.Brushes.Transparent;
+            SpecularRimBorder.Visibility = _isHovered ? Visibility.Visible : Visibility.Collapsed;
+            SpecularRimBorder.CornerRadius = new CornerRadius(outerRadius);
+            SpecularRimBorder.BorderBrush = new SolidColorBrush(isDark
+                ? MediaColor.FromArgb(30, 255, 255, 255)
+                : MediaColor.FromArgb(24, 15, 23, 42));
+        }
+        else
         {
-            StartPoint = new WpfPoint(0, 0),
-            EndPoint = new WpfPoint(0, 1),
-            GradientStops =
-            [
-                new GradientStop(MediaColor.FromArgb(topRimAlpha, 255, 255, 255), 0.0),
-                new GradientStop(MediaColor.FromArgb(midRimAlpha, palette.End.R, palette.End.G, palette.End.B), 0.55),
-                new GradientStop(isDark
-                    ? MediaColor.FromArgb(bottomRimAlpha, 255, 255, 255)
-                    : MediaColor.FromArgb(bottomRimAlpha, 15, 23, 42), 1.0)
-            ]
-        };
+            var glassStart = rowCount > 1
+                ? (isDark ? MediaColor.FromRgb(22, 26, 33) : MediaColor.FromRgb(248, 250, 252))
+                : (isDark
+                    ? WidgetMetricCardBuilder.BlendColor(MediaColor.FromRgb(22, 26, 33), palette.Mid, 0.16)
+                    : WidgetMetricCardBuilder.BlendColor(MediaColor.FromRgb(248, 250, 252), palette.Mid, 0.12));
+            var glassEnd = isDark
+                ? MediaColor.FromRgb(16, 19, 25)
+                : MediaColor.FromRgb(236, 241, 248);
 
-        // Tooltip combines enabled providers
+            GlassTintLayer.Background = new LinearGradientBrush
+            {
+                StartPoint = new WpfPoint(0, 0),
+                EndPoint = new WpfPoint(1, 1),
+                GradientStops =
+                [
+                    new GradientStop(MediaColor.FromArgb(isDark ? (byte)224 : (byte)238, glassStart.R, glassStart.G, glassStart.B), 0.0),
+                    new GradientStop(MediaColor.FromArgb(isDark ? (byte)216 : (byte)232, glassEnd.R, glassEnd.G, glassEnd.B), 1.0)
+                ]
+            };
+
+            SpecularRimBorder.Visibility = Visibility.Visible;
+            SpecularRimBorder.CornerRadius = new CornerRadius(outerRadius);
+            var topRimAlpha = (byte)(_isHovered ? (isDark ? 155 : 240) : (isDark ? 95 : 195));
+            var midRimAlpha = (byte)(_isHovered ? 135 : 70);
+            var bottomRimAlpha = (byte)(_isHovered ? (isDark ? 65 : 72) : (isDark ? 32 : 42));
+            SpecularRimBorder.BorderBrush = new LinearGradientBrush
+            {
+                StartPoint = new WpfPoint(0, 0),
+                EndPoint = new WpfPoint(0, 1),
+                GradientStops =
+                [
+                    new GradientStop(MediaColor.FromArgb(topRimAlpha, 255, 255, 255), 0.0),
+                    new GradientStop(MediaColor.FromArgb(midRimAlpha, palette.End.R, palette.End.G, palette.End.B), 0.55),
+                    new GradientStop(isDark
+                        ? MediaColor.FromArgb(bottomRimAlpha, 255, 255, 255)
+                        : MediaColor.FromArgb(bottomRimAlpha, 15, 23, 42), 1.0)
+                ]
+            };
+        }
+
+        // 2. Render active layout via lightweight IWidgetLayoutRenderer
+        var renderer = WidgetLayoutFactory.Resolve(IsDocked, _viewModel.TaskbarWidgetLayout);
+        var renderCtx = new WidgetRenderContext(
+            Rows: rows,
+            IconStyle: _viewModel.IconStyle,
+            LinePosition: _viewModel.LinePosition,
+            IsDark: isDark,
+            IsNativeTaskbarBlend: isNativeBlend,
+            InnerWidth: innerWidth,
+            InnerHeight: innerHeight,
+            InnerRadius: innerRadius);
+        LayoutContentHost.Content = renderer.BuildContent(renderCtx);
+
         UpdateCombinedTooltip();
+    }
 
-        var trackBrush = new SolidColorBrush(isDark
-            ? MediaColor.FromArgb(34, 255, 255, 255)
-            : MediaColor.FromArgb(24, 15, 23, 42));
-
-        if (rows.Count > 1)
+    private void UpdateCombinedTooltip()
+    {
+        var sections = new List<string>();
+        if (_viewModel.LiteLLMEnabled)
         {
-            SingleRowContainer.Visibility = Visibility.Collapsed;
-            MultiRowGrid.Visibility = Visibility.Visible;
-            RenderMultiRows(rows, isDark, innerWidth, innerHeight, innerRadius, trackBrush);
+            sections.Add($"LiteLLM\n{_viewModel.MenuBarTooltipBody}");
+        }
+
+        if (_antigravityViewModel.IsEnabled)
+        {
+            sections.Add($"Antigravity / Gemini\n{_antigravityViewModel.BuildTooltipBody(null, _viewModel.ShowRemaining)}");
+        }
+
+        TooltipTitleText.Text = BudgetViewModel.AppTitle;
+        TooltipBodyText.Text = sections.Count > 0 ? string.Join("\n\n", sections) : _viewModel.MenuBarTooltipBody;
+    }
+
+    private Rect GetScreenDipRect() =>
+        new(Left, Top, ActualWidth > 0 ? ActualWidth : Width, ActualHeight > 0 ? ActualHeight : Height);
+
+    // MARK: - Pointer Click, Horizontal Taskbar Slide & Drag-to-Dock / Drag-to-Undock
+
+    private void OnMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (IsDocked)
+        {
+            _isPointerDownDocked = true;
+            _isDraggingDocked = false;
+            _dockDragStartMousePx = Forms.Control.MousePosition;
+            _dockDragTaskbar = _dockController.ActiveTaskbar
+                ?? TaskbarDockController.FindTaskbarContainingPhysicalPoint(_dockDragStartMousePx.X, _dockDragStartMousePx.Y);
+            if (_dockDragTaskbar is not null)
+            {
+                var phys = _dockController.GetCurrentWindowPhysicalRect();
+                _dockDragStartOffsetXDip = phys is LayoutRect r
+                    ? (r.Left - _dockDragTaskbar.PhysicalRect.Left) / _dockDragTaskbar.DpiScale
+                    : Left - _dockDragTaskbar.DipRect.Left;
+                _dockDragCurrentOffsetXDip = _dockDragStartOffsetXDip;
+            }
+
+            RootGrid.CaptureMouse();
+            e.Handled = true;
             return;
         }
 
-        SingleRowContainer.Visibility = Visibility.Visible;
-        MultiRowGrid.Visibility = Visibility.Collapsed;
-
-        // 3. Single-row typography & icon sizing
-        BudgetLabel.FontSize = Math.Clamp(height * 0.48, 9.5, 28.0);
-        BudgetLabel.Text = primaryRow.Provider == ProviderKind.Antigravity
-            ? $"{primaryRow.ShortLabel} {primaryRow.DisplayText}"
-            : primaryRow.DisplayText;
-
-        var defaultForeground = new SolidColorBrush(isDark
-            ? MediaColor.FromRgb(250, 252, 255)
-            : MediaColor.FromRgb(18, 22, 28));
-        BudgetLabel.Foreground = defaultForeground;
-        LabelShadowEffect.Opacity = isDark ? 0.68 : 0.0;
-
-        var fillGradient = new LinearGradientBrush
+        // Floating mode: double-click opens overview, single-drag moves (and docks if dropped on a taskbar).
+        if (e.ClickCount == 2)
         {
-            StartPoint = new WpfPoint(0, 0.5),
-            EndPoint = new WpfPoint(1, 0.5),
-            GradientStops =
-            [
-                new GradientStop(palette.Start, 0.0),
-                new GradientStop(palette.Mid, 0.55),
-                new GradientStop(palette.End, 1.0)
-            ]
-        };
-
-        ProgressTrack.Visibility = Visibility.Collapsed;
-        ProgressLeadingGlow.Visibility = Visibility.Collapsed;
-        RingContainer.Visibility = Visibility.Collapsed;
-        StatusDot.Visibility = Visibility.Collapsed;
-
-        switch (_viewModel.IconStyle)
-        {
-            case MenuBarIconStyle.Bar:
-            {
-                ProgressTrack.Visibility = Visibility.Visible;
-                ProgressTrack.Background = trackBrush;
-                ProgressTrack.CornerRadius = new CornerRadius(innerRadius);
-                ProgressTrack.VerticalAlignment = VerticalAlignment.Stretch;
-                ProgressTrack.Height = double.NaN;
-
-                var fillWidth = innerWidth * progress;
-                ProgressFill.CornerRadius = new CornerRadius(Math.Max(2.0, innerRadius - 0.5));
-                ProgressFill.Background = fillGradient;
-                ProgressFill.Opacity = isDark ? 0.88 : 0.50;
-                ProgressFill.Width = fillWidth;
-                ProgressSheen.Height = Math.Max(4.0, innerHeight * 0.46);
-                ProgressSheen.Visibility = Visibility.Visible;
-
-                if (fillWidth >= 6.0 && progress < 0.995)
-                {
-                    ProgressLeadingGlow.Visibility = Visibility.Visible;
-                    ProgressLeadingGlow.Background = new SolidColorBrush(MediaColor.FromArgb(
-                        isDark ? (byte)175 : (byte)125,
-                        palette.Glow.R,
-                        palette.Glow.G,
-                        palette.Glow.B));
-                    ProgressLeadingGlow.Margin = new Thickness(Math.Max(0, fillWidth - 5.0), 0, 0, 0);
-                }
-
-                break;
-            }
-
-            case MenuBarIconStyle.Line:
-            {
-                var lineHeight = Math.Clamp(height * 0.14, 2.5, 5.5);
-                var lineRadius = lineHeight / 2.0;
-                var align = _viewModel.LinePosition == MenuBarLinePosition.Above
-                    ? VerticalAlignment.Top
-                    : VerticalAlignment.Bottom;
-
-                ProgressTrack.Visibility = Visibility.Visible;
-                ProgressTrack.Background = trackBrush;
-                ProgressTrack.CornerRadius = new CornerRadius(lineRadius);
-                ProgressTrack.VerticalAlignment = align;
-                ProgressTrack.Height = lineHeight;
-
-                var fillWidth = innerWidth * progress;
-                ProgressFill.CornerRadius = new CornerRadius(lineRadius);
-                ProgressFill.Background = fillGradient;
-                ProgressFill.Opacity = 0.95;
-                ProgressFill.Width = fillWidth;
-                ProgressSheen.Visibility = Visibility.Collapsed;
-
-                if (fillWidth >= 6.0 && progress < 0.995)
-                {
-                    ProgressLeadingGlow.Visibility = Visibility.Visible;
-                    ProgressLeadingGlow.Background = new SolidColorBrush(MediaColor.FromArgb(190, palette.Glow.R, palette.Glow.G, palette.Glow.B));
-                    ProgressLeadingGlow.Margin = new Thickness(Math.Max(0, fillWidth - 5.0), 0, 0, 0);
-                }
-
-                break;
-            }
-
-            case MenuBarIconStyle.Ring:
-            {
-                var ringSize = Math.Clamp(height * 0.58, 10.0, 34.0);
-                var stroke = Math.Clamp(ringSize * 0.17, 1.7, 4.0);
-                var diameter = Math.Max(6.0, ringSize - stroke);
-
-                RingContainer.Visibility = Visibility.Visible;
-                RingContainer.Width = ringSize;
-                RingContainer.Height = ringSize;
-                RingContainer.Margin = new Thickness(0, 0, Math.Clamp(height * 0.20, 4.0, 8.0), 0);
-
-                RingTrack.Width = diameter;
-                RingTrack.Height = diameter;
-                Canvas.SetLeft(RingTrack, stroke / 2.0);
-                Canvas.SetTop(RingTrack, stroke / 2.0);
-                RingTrack.Stroke = trackBrush;
-                RingTrack.StrokeThickness = stroke;
-
-                RingArc.Stroke = fillGradient;
-                RingArc.StrokeThickness = stroke;
-                RingArc.Data = CreateRingArcGeometry(ringSize / 2.0, diameter / 2.0, progress);
-                break;
-            }
-
-            case MenuBarIconStyle.Dot:
-            {
-                var dotSize = Math.Clamp(height * 0.32, 6.0, 16.0);
-                StatusDot.Visibility = Visibility.Visible;
-                StatusDot.Width = dotSize;
-                StatusDot.Height = dotSize;
-                StatusDot.Margin = new Thickness(0, 0, Math.Clamp(height * 0.20, 4.0, 8.0), 0);
-                StatusDot.Fill = fillGradient;
-                DotGlowEffect.Color = palette.Glow;
-                DotGlowEffect.Opacity = isDark ? 0.85 : 0.45;
-                break;
-            }
-
-            case MenuBarIconStyle.ColoredText:
-                BudgetLabel.Foreground = new SolidColorBrush(isDark ? palette.End : palette.Start);
-                break;
-
-            case MenuBarIconStyle.TextOnly:
-            default:
-                break;
+            _togglePopover(null, GetScreenDipRect());
+            return;
         }
+
+        DragMove();
+        TryDockOnDropOrSnapFloating();
     }
 
-    private static Geometry? CreateRingArcGeometry(double center, double radius, double progress)
+    private void OnRootMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
     {
-        if (progress <= 0.001) return null;
-
-        if (progress >= 0.999)
+        if (!_isPointerDownDocked || !IsDocked)
         {
-            return new EllipseGeometry(new WpfPoint(center, center), radius, radius);
+            return;
         }
 
-        var angleDeg = progress * 360.0;
-        var angleRad = (angleDeg - 90.0) * Math.PI / 180.0;
-        var startPt = new WpfPoint(center, center - radius);
-        var endPt = new WpfPoint(center + radius * Math.Cos(angleRad), center + radius * Math.Sin(angleRad));
-
-        var figure = new PathFigure { StartPoint = startPt, IsClosed = false };
-        figure.Segments.Add(new ArcSegment
+        if (e.LeftButton != MouseButtonState.Pressed)
         {
-            Point = endPt,
-            Size = new WpfSize(radius, radius),
-            IsLargeArc = angleDeg > 180.0,
-            SweepDirection = SweepDirection.Clockwise
-        });
+            FinishDockedPointerInteraction(wasClick: !_isDraggingDocked);
+            return;
+        }
 
-        var geometry = new PathGeometry();
-        geometry.Figures.Add(figure);
-        return geometry;
+        var cursorPx = Forms.Control.MousePosition;
+        var dxPx = cursorPx.X - _dockDragStartMousePx.X;
+        var dyPx = cursorPx.Y - _dockDragStartMousePx.Y;
+
+        if (!_isDraggingDocked)
+        {
+            if (Math.Abs(dxPx) < DockDragThresholdPx && Math.Abs(dyPx) < DockDragThresholdPx)
+            {
+                return;
+            }
+
+            if (_viewModel.FloatingWidgetTaskbarLocked)
+            {
+                return;
+            }
+
+            _isDraggingDocked = true;
+            _dockController.SuspendSync();
+        }
+
+        if (_dockDragTaskbar is null)
+        {
+            return;
+        }
+
+        var scale = _dockDragTaskbar.DpiScale;
+        var cursorDipY = cursorPx.Y / scale;
+        if (TaskbarPlacementPolicy.ShouldUndockFromTaskbar(cursorDipY, _dockDragTaskbar.DipRect))
+        {
+            // Seamless drag-off-taskbar undock!
+            var cursorDipX = cursorPx.X / scale;
+            _isPointerDownDocked = false;
+            _isDraggingDocked = false;
+            RootGrid.ReleaseMouseCapture();
+
+            _viewModel.FloatingWidgetDockedToTaskbar = false;
+
+            var floatWidth = ActualWidth > 0 ? ActualWidth : WindowBoundsPersistence.DefaultFloatingWidgetWidth;
+            var floatHeight = ActualHeight > 0 ? ActualHeight : WindowBoundsPersistence.DefaultFloatingWidgetHeight;
+            Left = cursorDipX - floatWidth / 2.0;
+            Top = cursorDipY - floatHeight / 2.0;
+            WindowBoundsPersistence.SnapFloatingWidgetToScreenEdges(this);
+            WindowBoundsPersistence.SaveFloatingWidgetPosition(this, _settings);
+            return;
+        }
+
+        // Check if dragging horizontally onto another monitor's taskbar.
+        var hoveredTaskbar = TaskbarDockController.FindTaskbarContainingPhysicalPoint(cursorPx.X, cursorPx.Y);
+        if (hoveredTaskbar is not null && hoveredTaskbar.Handle != _dockDragTaskbar.Handle)
+        {
+            _dockDragTaskbar = hoveredTaskbar;
+            _dockDragStartMousePx = cursorPx;
+            var newScale = hoveredTaskbar.DpiScale;
+            var currentW = ActualWidth > 0 ? ActualWidth : Width;
+            _dockDragStartOffsetXDip = (cursorPx.X / newScale) - hoveredTaskbar.DipRect.Left - currentW / 2.0;
+            dxPx = 0;
+        }
+
+        var widthDip = ActualWidth > 0 ? ActualWidth : Width;
+        var heightDip = ActualHeight > 0 ? ActualHeight : Height;
+        var deltaDipX = dxPx / _dockDragTaskbar.DpiScale;
+        _dockDragCurrentOffsetXDip = TaskbarPlacementPolicy.ClampHorizontalOffset(
+            _dockDragTaskbar.DipRect,
+            _dockDragStartOffsetXDip + deltaDipX,
+            widthDip);
+
+        _dockController.MoveDockedHorizontally(_dockDragTaskbar, _dockDragCurrentOffsetXDip, widthDip, heightDip);
     }
 
-    // MARK: - 4-Edge & 4-Corner Resize Handlers
+    private void OnMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_isPointerDownDocked)
+        {
+            return;
+        }
+
+        FinishDockedPointerInteraction(wasClick: !_isDraggingDocked);
+        e.Handled = true;
+    }
+
+    private void FinishDockedPointerInteraction(bool wasClick)
+    {
+        var dragged = _isDraggingDocked;
+        var taskbar = _dockDragTaskbar;
+
+        _isPointerDownDocked = false;
+        _isDraggingDocked = false;
+        if (RootGrid.IsMouseCaptured)
+        {
+            RootGrid.ReleaseMouseCapture();
+        }
+
+        if (wasClick)
+        {
+            _togglePopover(null, GetScreenDipRect());
+            return;
+        }
+
+        if (dragged && taskbar is not null)
+        {
+            WindowBoundsPersistence.SaveTaskbarMonitor(taskbar.MonitorDeviceName, _settings);
+            WindowBoundsPersistence.SaveTaskbarOffsetX(_dockDragCurrentOffsetXDip, _settings);
+            _dockController.UpdateCustomPosition(taskbar.MonitorDeviceName, _dockDragCurrentOffsetXDip);
+            _dockController.ResumeSync(forceLayout: true);
+        }
+        else
+        {
+            _dockController.ResumeSync(forceLayout: false);
+        }
+    }
+
+    private void TryDockOnDropOrSnapFloating()
+    {
+        var source = PresentationSource.FromVisual(this);
+        var dpiX = source?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
+        var dpiY = source?.CompositionTarget?.TransformToDevice.M22 ?? 1.0;
+        var width = ActualWidth > 0 ? ActualWidth : Width;
+        var height = ActualHeight > 0 ? ActualHeight : Height;
+
+        var centerPxX = (int)Math.Round((Left + width / 2.0) * dpiX);
+        var centerPxY = (int)Math.Round((Top + height / 2.0) * dpiY);
+
+        var targetTaskbar = TaskbarDockController.FindTaskbarContainingPhysicalPoint(centerPxX, centerPxY);
+        if (targetTaskbar is not null)
+        {
+            var widgetOnTargetDip = new LayoutRect(
+                (centerPxX / targetTaskbar.DpiScale) - width / 2.0,
+                (centerPxY / targetTaskbar.DpiScale) - height / 2.0,
+                width,
+                height);
+            if (TaskbarPlacementPolicy.ShouldDockOnRelease(widgetOnTargetDip, targetTaskbar.DipRect))
+            {
+                var dropOffset = TaskbarPlacementPolicy.ClampHorizontalOffset(
+                    targetTaskbar.DipRect,
+                    widgetOnTargetDip.Left - targetTaskbar.DipRect.Left,
+                    width);
+                WindowBoundsPersistence.SaveTaskbarMonitor(targetTaskbar.MonitorDeviceName, _settings);
+                WindowBoundsPersistence.SaveTaskbarOffsetX(dropOffset, _settings);
+                _viewModel.FloatingWidgetDockedToTaskbar = true;
+                return;
+            }
+        }
+
+        WindowBoundsPersistence.SnapFloatingWidgetToScreenEdges(this);
+        WindowBoundsPersistence.SaveFloatingWidgetPosition(this, _settings);
+    }
+
+    // MARK: - Resize Handlers
+
+    private void OnResizeDragStarted(object sender, DragStartedEventArgs e)
+    {
+        if (IsDocked)
+        {
+            _dockController.SuspendSync();
+        }
+    }
 
     private void ResizeFromLeft(double deltaX)
     {
+        var minW = IsDocked ? WindowBoundsPersistence.MinDockedWidgetWidth : WindowBoundsPersistence.MinFloatingWidgetWidth;
+        var maxW = IsDocked ? WindowBoundsPersistence.MaxDockedWidgetWidth : WindowBoundsPersistence.MaxFloatingWidgetWidth;
         var rightEdge = Left + Width;
-        var newWidth = Math.Clamp(
-            Width - deltaX,
-            WindowBoundsPersistence.MinFloatingWidgetWidth,
-            WindowBoundsPersistence.MaxFloatingWidgetWidth);
+        var newWidth = Math.Clamp(Width - deltaX, minW, maxW);
         Width = newWidth;
         Left = rightEdge - newWidth;
     }
 
     private void ResizeFromRight(double deltaX)
     {
-        Width = Math.Clamp(
-            Width + deltaX,
-            WindowBoundsPersistence.MinFloatingWidgetWidth,
-            WindowBoundsPersistence.MaxFloatingWidgetWidth);
+        var minW = IsDocked ? WindowBoundsPersistence.MinDockedWidgetWidth : WindowBoundsPersistence.MinFloatingWidgetWidth;
+        var maxW = IsDocked ? WindowBoundsPersistence.MaxDockedWidgetWidth : WindowBoundsPersistence.MaxFloatingWidgetWidth;
+        Width = Math.Clamp(Width + deltaX, minW, maxW);
     }
 
     private void ResizeFromTop(double deltaY)
@@ -506,305 +766,24 @@ public partial class FloatingWidgetWindow : Window
 
     private void OnResizeDragCompleted(object sender, DragCompletedEventArgs e)
     {
-        WindowBoundsPersistence.SaveFloatingWidgetPosition(this, _settings);
-    }
-
-    private void UpdateCombinedTooltip()
-    {
-        var sections = new List<string>();
-        if (_viewModel.LiteLLMEnabled)
+        if (IsDocked)
         {
-            sections.Add($"LiteLLM\n{_viewModel.MenuBarTooltipBody}");
-        }
-
-        if (_antigravityViewModel.IsEnabled)
-        {
-            sections.Add($"Antigravity / Gemini\n{_antigravityViewModel.BuildTooltipBody(null, _viewModel.ShowRemaining)}");
-        }
-
-        TooltipTitleText.Text = BudgetViewModel.AppTitle;
-        TooltipBodyText.Text = sections.Count > 0 ? string.Join("\n\n", sections) : _viewModel.MenuBarTooltipBody;
-    }
-
-    private void RenderMultiRows(
-        IReadOnlyList<FloatingWidgetRow> rows,
-        bool isDark,
-        double innerWidth,
-        double innerHeight,
-        double innerRadius,
-        SolidColorBrush trackBrush)
-    {
-        MultiRowGrid.Children.Clear();
-        var rowHeight = Math.Max(14.0, (innerHeight - Math.Max(0, rows.Count - 1) * 2.0) / rows.Count);
-        var fontSize = Math.Clamp(rowHeight * 0.56, 9.0, 18.0);
-        var fg = new SolidColorBrush(isDark ? MediaColor.FromRgb(250, 252, 255) : MediaColor.FromRgb(18, 22, 28));
-        var labelFg = new SolidColorBrush(isDark ? MediaColor.FromArgb(225, 255, 255, 255) : MediaColor.FromArgb(195, 15, 23, 42));
-        var rowRadius = Math.Clamp(innerRadius * 0.78, 3.0, 6.0);
-        var fillRadius = Math.Max(2.0, rowRadius - 0.5);
-
-        var sheenBrush = new LinearGradientBrush
-        {
-            StartPoint = new WpfPoint(0, 0),
-            EndPoint = new WpfPoint(0, 1),
-            GradientStops =
-            [
-                new GradientStop(MediaColor.FromArgb(0x48, 255, 255, 255), 0.0),
-                new GradientStop(MediaColor.FromArgb(0x12, 255, 255, 255), 0.65),
-                new GradientStop(MediaColor.FromArgb(0x00, 255, 255, 255), 1.0)
-            ]
-        };
-
-        DropShadowEffect? CreateTextShadow() => isDark
-            ? new DropShadowEffect
+            WindowBoundsPersistence.SaveDockedWidgetWidth(Width, _settings);
+            if (_dockController.ActiveTaskbar is { } tb && WindowBoundsPersistence.LoadTaskbarOffsetX(_settings) is not null)
             {
-                BlurRadius = 4,
-                ShadowDepth = 1,
-                Direction = 270,
-                Opacity = 0.68,
-                Color = MediaColor.FromRgb(0, 0, 0)
-            }
-            : null;
-
-        for (var i = 0; i < rows.Count; i++)
-        {
-            var row = rows[i];
-            var pal = GetPalette(row.PacingStatus);
-            var rowProgress = Math.Clamp(row.Progress, 0.0, 1.0);
-            var fillGrad = new LinearGradientBrush
-            {
-                StartPoint = new WpfPoint(0, 0.5),
-                EndPoint = new WpfPoint(1, 0.5),
-                GradientStops =
-                [
-                    new GradientStop(pal.Start, 0.0),
-                    new GradientStop(pal.Mid, 0.55),
-                    new GradientStop(pal.End, 1.0)
-                ]
-            };
-
-            // Per-row subtle tinted smoked track so every row matches single-bar color harmony
-            var rowTintStart = isDark
-                ? BlendColor(MediaColor.FromRgb(30, 35, 43), pal.Mid, 0.18)
-                : BlendColor(MediaColor.FromRgb(235, 240, 247), pal.Mid, 0.14);
-            var rowTintEnd = isDark
-                ? MediaColor.FromRgb(26, 30, 38)
-                : MediaColor.FromRgb(226, 232, 240);
-            var rowTrackBg = new LinearGradientBrush
-            {
-                StartPoint = new WpfPoint(0, 0.5),
-                EndPoint = new WpfPoint(1, 0.5),
-                GradientStops =
-                [
-                    new GradientStop(MediaColor.FromArgb(isDark ? (byte)215 : (byte)195, rowTintStart.R, rowTintStart.G, rowTintStart.B), 0.0),
-                    new GradientStop(MediaColor.FromArgb(isDark ? (byte)175 : (byte)160, rowTintEnd.R, rowTintEnd.G, rowTintEnd.B), 1.0)
-                ]
-            };
-
-            var rowBorder = new Border
-            {
-                Background = _viewModel.IconStyle is MenuBarIconStyle.Bar or MenuBarIconStyle.Line
-                    ? rowTrackBg
-                    : trackBrush,
-                CornerRadius = new CornerRadius(rowRadius),
-                ClipToBounds = true,
-                Margin = new Thickness(0, i == 0 ? 0 : 1, 0, i == rows.Count - 1 ? 0 : 1)
-            };
-
-            var rowGrid = new Grid();
-            var fillWidth = Math.Max(0.0, innerWidth * rowProgress);
-
-            switch (_viewModel.IconStyle)
-            {
-                case MenuBarIconStyle.Line:
-                {
-                    var lineHeight = Math.Clamp(rowHeight * 0.16, 2.0, 4.5);
-                    var lineRadius = lineHeight / 2.0;
-                    var align = _viewModel.LinePosition == MenuBarLinePosition.Above
-                        ? VerticalAlignment.Top
-                        : VerticalAlignment.Bottom;
-
-                    if (row.HasProgress && fillWidth > 0.5)
-                    {
-                        var lineTrack = new Border
-                        {
-                            Background = trackBrush,
-                            CornerRadius = new CornerRadius(lineRadius),
-                            VerticalAlignment = align,
-                            Height = lineHeight,
-                            ClipToBounds = true
-                        };
-                        var lineGrid = new Grid();
-                        lineGrid.Children.Add(new Border
-                        {
-                            HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
-                            Width = fillWidth,
-                            CornerRadius = new CornerRadius(lineRadius),
-                            Background = fillGrad,
-                            Opacity = 0.95
-                        });
-                        if (fillWidth >= 6.0 && rowProgress < 0.995)
-                        {
-                            lineGrid.Children.Add(new Border
-                            {
-                                HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
-                                Width = 10,
-                                IsHitTestVisible = false,
-                                Background = new SolidColorBrush(MediaColor.FromArgb(190, pal.Glow.R, pal.Glow.G, pal.Glow.B)),
-                                Margin = new Thickness(Math.Max(0, fillWidth - 5.0), 0, 0, 0),
-                                Effect = new BlurEffect { Radius = 7 }
-                            });
-                        }
-
-                        lineTrack.Child = lineGrid;
-                        rowGrid.Children.Add(lineTrack);
-                    }
-
-                    break;
-                }
-
-                case MenuBarIconStyle.Bar:
-                default:
-                {
-                    if (row.HasProgress && fillWidth > 0.5)
-                    {
-                        var sheen = new Border
-                        {
-                            VerticalAlignment = VerticalAlignment.Top,
-                            Height = Math.Max(4.0, rowHeight * 0.46),
-                            Background = sheenBrush
-                        };
-
-                        var fillBorder = new Border
-                        {
-                            HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
-                            Width = fillWidth,
-                            CornerRadius = new CornerRadius(fillRadius),
-                            ClipToBounds = true,
-                            Background = fillGrad,
-                            Opacity = isDark ? 0.88 : 0.50,
-                            Child = sheen
-                        };
-                        rowGrid.Children.Add(fillBorder);
-
-                        // Soft luminous glow at the leading edge of the fill (identical to single-bar mode)
-                        if (fillWidth >= 6.0 && rowProgress < 0.995)
-                        {
-                            rowGrid.Children.Add(new Border
-                            {
-                                HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
-                                Width = 10,
-                                IsHitTestVisible = false,
-                                Background = new SolidColorBrush(MediaColor.FromArgb(
-                                    isDark ? (byte)175 : (byte)125,
-                                    pal.Glow.R,
-                                    pal.Glow.G,
-                                    pal.Glow.B)),
-                                Margin = new Thickness(Math.Max(0, fillWidth - 5.0), 0, 0, 0),
-                                Effect = new BlurEffect { Radius = 7 }
-                            });
-                        }
-                    }
-
-                    break;
-                }
-
-                case MenuBarIconStyle.ColoredText:
-                case MenuBarIconStyle.TextOnly:
-                case MenuBarIconStyle.Dot:
-                case MenuBarIconStyle.Ring:
-                    break;
+                var updatedOffset = TaskbarPlacementPolicy.ClampHorizontalOffset(tb.DipRect, Left - tb.DipRect.Left, Width);
+                WindowBoundsPersistence.SaveTaskbarOffsetX(updatedOffset, _settings);
+                _dockController.UpdateCustomPosition(tb.MonitorDeviceName, updatedOffset);
             }
 
-            var content = new DockPanel
-            {
-                Margin = new Thickness(6, 0, 6, 0),
-                VerticalAlignment = VerticalAlignment.Center
-            };
-
-            var leftStack = new StackPanel
-            {
-                Orientation = System.Windows.Controls.Orientation.Horizontal,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-
-            if (_viewModel.IconStyle == MenuBarIconStyle.Dot)
-            {
-                var dotSize = Math.Clamp(rowHeight * 0.34, 5.0, 11.0);
-                leftStack.Children.Add(new System.Windows.Shapes.Ellipse
-                {
-                    Width = dotSize,
-                    Height = dotSize,
-                    Margin = new Thickness(0, 0, 5, 0),
-                    Fill = fillGrad,
-                    Effect = new DropShadowEffect
-                    {
-                        BlurRadius = 6,
-                        ShadowDepth = 0,
-                        Color = pal.Glow,
-                        Opacity = isDark ? 0.85 : 0.45
-                    }
-                });
-            }
-
-            var tag = new TextBlock
-            {
-                Text = row.ShortLabel,
-                FontFamily = new System.Windows.Media.FontFamily("Cascadia Mono, Consolas, Segoe UI"),
-                FontWeight = FontWeights.Bold,
-                FontSize = Math.Max(8.5, fontSize * 0.88),
-                Foreground = labelFg,
-                VerticalAlignment = VerticalAlignment.Center,
-                Effect = CreateTextShadow()
-            };
-            leftStack.Children.Add(tag);
-            DockPanel.SetDock(leftStack, Dock.Left);
-            content.Children.Add(leftStack);
-
-            var valueBrush = _viewModel.IconStyle == MenuBarIconStyle.ColoredText
-                ? new SolidColorBrush(isDark ? pal.End : pal.Start)
-                : fg;
-
-            var val = new TextBlock
-            {
-                Text = row.DisplayText,
-                FontFamily = new System.Windows.Media.FontFamily("Cascadia Mono, Consolas, Segoe UI"),
-                FontWeight = FontWeights.SemiBold,
-                FontSize = fontSize,
-                Foreground = valueBrush,
-                HorizontalAlignment = System.Windows.HorizontalAlignment.Right,
-                VerticalAlignment = VerticalAlignment.Center,
-                Effect = CreateTextShadow()
-            };
-            DockPanel.SetDock(val, Dock.Right);
-            content.Children.Add(val);
-
-            rowGrid.Children.Add(content);
-            rowBorder.Child = rowGrid;
-            MultiRowGrid.Children.Add(rowBorder);
-        }
-    }
-
-    private static int StatusSeverity(PacingStatus status) => status switch
-    {
-        PacingStatus.OverPace => 4,
-        PacingStatus.NearLimit => 3,
-        PacingStatus.OnTrack => 2,
-        PacingStatus.UnderPace => 1,
-        _ => 0
-    };
-
-    private void OnMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        if (e.ClickCount == 2)
-        {
-            _openPopover(null);
+            _dockController.ResumeSync(forceLayout: true);
             return;
         }
 
-        DragMove();
-        WindowBoundsPersistence.SnapFloatingWidgetToScreenEdges(this);
         WindowBoundsPersistence.SaveFloatingWidgetPosition(this, _settings);
     }
+
+    // MARK: - Context Menu
 
     private void OnMouseRightButtonUp(object sender, MouseButtonEventArgs e)
     {
@@ -821,10 +800,85 @@ public partial class FloatingWidgetWindow : Window
         };
 
         var openItem = new MenuItem { Header = "Open Overview" };
-        openItem.Click += (_, _) => _openPopover(null);
+        openItem.Click += (_, _) => _togglePopover(null, GetScreenDipRect());
         menu.Items.Add(openItem);
 
-        // Quick row toggles for multi-metric floating pill
+        var dashboardItem = new MenuItem { Header = "Open Dashboard" };
+        dashboardItem.Click += (_, _) => _openDashboard();
+        menu.Items.Add(dashboardItem);
+
+        var refreshItem = new MenuItem { Header = "Refresh Now" };
+        refreshItem.Click += (_, _) => _refreshNow();
+        menu.Items.Add(refreshItem);
+
+        menu.Items.Add(new Separator());
+
+        var dockItem = new MenuItem
+        {
+            Header = "Dock to Taskbar",
+            IsCheckable = true,
+            IsChecked = _viewModel.FloatingWidgetDockedToTaskbar
+        };
+        dockItem.Click += (_, _) => _viewModel.FloatingWidgetDockedToTaskbar = dockItem.IsChecked;
+        menu.Items.Add(dockItem);
+
+        if (IsDocked)
+        {
+            var lockItem = new MenuItem
+            {
+                Header = "Lock Taskbar Position",
+                IsCheckable = true,
+                IsChecked = _viewModel.FloatingWidgetTaskbarLocked
+            };
+            lockItem.Click += (_, _) => _viewModel.FloatingWidgetTaskbarLocked = lockItem.IsChecked;
+            menu.Items.Add(lockItem);
+
+            var autoPosItem = new MenuItem { Header = "Auto-Position on Taskbar" };
+            autoPosItem.Click += (_, _) =>
+            {
+                WindowBoundsPersistence.SaveTaskbarOffsetX(null, _settings);
+                WindowBoundsPersistence.SaveDockedWidgetWidth(null, _settings);
+                _dockController.UpdateCustomPosition(WindowBoundsPersistence.LoadTaskbarMonitor(_settings), null);
+                _dockController.ReconcileNow(forceLayout: true);
+            };
+            menu.Items.Add(autoPosItem);
+
+            var layoutSubmenu = new MenuItem { Header = "Docked Layout" };
+            foreach (var mode in Enum.GetValues<TaskbarWidgetLayoutMode>())
+            {
+                var captured = mode;
+                var mi = new MenuItem
+                {
+                    Header = captured.Label(),
+                    IsCheckable = true,
+                    IsChecked = _viewModel.TaskbarWidgetLayout == captured
+                };
+                mi.Click += (_, _) =>
+                {
+                    WindowBoundsPersistence.SaveDockedWidgetWidth(null, _settings);
+                    _viewModel.TaskbarWidgetLayout = captured;
+                };
+                layoutSubmenu.Items.Add(mi);
+            }
+            menu.Items.Add(layoutSubmenu);
+
+            var styleSubmenu = new MenuItem { Header = "Docked Style" };
+            foreach (var style in Enum.GetValues<DockedWidgetVisualStyle>())
+            {
+                var captured = style;
+                var mi = new MenuItem
+                {
+                    Header = captured.Label(),
+                    IsCheckable = true,
+                    IsChecked = _viewModel.DockedWidgetStyle == captured
+                };
+                mi.Click += (_, _) => _viewModel.DockedWidgetStyle = captured;
+                styleSubmenu.Items.Add(mi);
+            }
+            menu.Items.Add(styleSubmenu);
+        }
+
+        // Quick row toggles for multi-metric widget
         var metricsSubmenu = new MenuItem { Header = "Visible Metrics" };
         foreach (var key in FloatingMetricKeys.AllOrdered)
         {
@@ -839,7 +893,15 @@ public partial class FloatingWidgetWindow : Window
                 IsChecked = _viewModel.FloatingWidgetMetrics.Contains(metricKey),
                 StaysOpenOnClick = true
             };
-            mi.Click += (_, _) => _viewModel.SetFloatingWidgetMetricEnabled(metricKey, mi.IsChecked);
+            mi.Click += (_, _) =>
+            {
+                if (IsDocked)
+                {
+                    WindowBoundsPersistence.SaveDockedWidgetWidth(null, _settings);
+                }
+
+                _viewModel.SetFloatingWidgetMetricEnabled(metricKey, mi.IsChecked);
+            };
             metricsSubmenu.Items.Add(mi);
         }
 
@@ -848,123 +910,105 @@ public partial class FloatingWidgetWindow : Window
             menu.Items.Add(metricsSubmenu);
         }
 
-        var topmostItem = new MenuItem
+        if (!IsDocked)
         {
-            Header = "Always on Top",
+            var topmostItem = new MenuItem
+            {
+                Header = "Always on Top",
+                IsCheckable = true,
+                IsChecked = _viewModel.FloatingWidgetTopmost
+            };
+            topmostItem.Click += (_, _) => _viewModel.FloatingWidgetTopmost = topmostItem.IsChecked;
+            menu.Items.Add(topmostItem);
+        }
+
+        if (!UsesNativeTaskbarBlend)
+        {
+            var initialPct = Math.Round(_viewModel.FloatingWidgetOpacity * 100.0);
+            var opacityLabel = new TextBlock
+            {
+                Text = $"Opacity: {initialPct.ToString("F0", CultureInfo.InvariantCulture)}%",
+                FontSize = 12,
+                Margin = new Thickness(0, 0, 0, 4)
+            };
+            var opacitySlider = new Slider
+            {
+                Minimum = 0,
+                Maximum = 100,
+                Value = initialPct,
+                Width = 152,
+                IsMoveToPointEnabled = true
+            };
+            opacitySlider.ValueChanged += (_, args) =>
+            {
+                var pct = Math.Round(args.NewValue);
+                opacityLabel.Text = $"Opacity: {pct.ToString("F0", CultureInfo.InvariantCulture)}%";
+                _viewModel.FloatingWidgetOpacity = pct / 100.0;
+            };
+
+            var sliderPanel = new StackPanel { Margin = new Thickness(6, 4, 6, 4) };
+            sliderPanel.Children.Add(opacityLabel);
+            sliderPanel.Children.Add(opacitySlider);
+
+            menu.Items.Add(new Separator());
+            menu.Items.Add(new MenuItem
+            {
+                Header = sliderPanel,
+                StaysOpenOnClick = true
+            });
+        }
+
+        menu.Items.Add(new Separator());
+
+        var hideTrayItem = new MenuItem
+        {
+            Header = "Hide System Tray Icons",
             IsCheckable = true,
-            IsChecked = _viewModel.FloatingWidgetTopmost
+            IsChecked = _viewModel.HideSystemTrayIcons
         };
-        topmostItem.Click += (_, _) => _viewModel.FloatingWidgetTopmost = topmostItem.IsChecked;
-        menu.Items.Add(topmostItem);
+        hideTrayItem.Click += (_, _) => _viewModel.HideSystemTrayIcons = hideTrayItem.IsChecked;
+        menu.Items.Add(hideTrayItem);
 
-        // Live inline 0%-100% Opacity slider
-        var initialPct = Math.Round(_viewModel.FloatingWidgetOpacity * 100.0);
-        var opacityLabel = new TextBlock
+        if (!IsDocked)
         {
-            Text = $"Opacity: {initialPct.ToString("F0", CultureInfo.InvariantCulture)}%",
-            FontSize = 12,
-            Margin = new Thickness(0, 0, 0, 4)
-        };
-        var opacitySlider = new Slider
-        {
-            Minimum = 0,
-            Maximum = 100,
-            Value = initialPct,
-            Width = 152,
-            IsMoveToPointEnabled = true
-        };
-        opacitySlider.ValueChanged += (_, args) =>
-        {
-            var pct = Math.Round(args.NewValue);
-            opacityLabel.Text = $"Opacity: {pct.ToString("F0", CultureInfo.InvariantCulture)}%";
-            _viewModel.FloatingWidgetOpacity = pct / 100.0;
-        };
+            var resetSizeItem = new MenuItem { Header = "Reset Size" };
+            resetSizeItem.Click += (_, _) =>
+            {
+                Width = WindowBoundsPersistence.DefaultFloatingWidgetWidth;
+                Height = WindowBoundsPersistence.DefaultFloatingWidgetHeight;
+                WindowBoundsPersistence.SnapFloatingWidgetToScreenEdges(this);
+                WindowBoundsPersistence.SaveFloatingWidgetPosition(this, _settings);
+            };
+            menu.Items.Add(resetSizeItem);
+        }
 
-        var sliderPanel = new StackPanel { Margin = new Thickness(6, 4, 6, 4) };
-        sliderPanel.Children.Add(opacityLabel);
-        sliderPanel.Children.Add(opacitySlider);
+        var settingsItem = new MenuItem { Header = "Settings..." };
+        settingsItem.Click += (_, _) => _openSettings();
+        menu.Items.Add(settingsItem);
 
-        menu.Items.Add(new Separator());
-        menu.Items.Add(new MenuItem
-        {
-            Header = sliderPanel,
-            StaysOpenOnClick = true
-        });
-        menu.Items.Add(new Separator());
-
-        var resetSizeItem = new MenuItem { Header = "Reset Size" };
-        resetSizeItem.Click += (_, _) =>
-        {
-            Width = WindowBoundsPersistence.DefaultFloatingWidgetWidth;
-            Height = WindowBoundsPersistence.DefaultFloatingWidgetHeight;
-            WindowBoundsPersistence.SnapFloatingWidgetToScreenEdges(this);
-            WindowBoundsPersistence.SaveFloatingWidgetPosition(this, _settings);
-        };
-        menu.Items.Add(resetSizeItem);
-
-        var hideItem = new MenuItem { Header = "Hide Floating Widget" };
+        var hideItem = new MenuItem { Header = IsDocked ? "Hide Taskbar Widget" : "Hide Floating Widget" };
         hideItem.Click += (_, _) => _viewModel.FloatingWidgetEnabled = false;
         menu.Items.Add(hideItem);
+
+        var quitItem = new MenuItem { Header = "Quit App" };
+        quitItem.Click += (_, _) => _quitApp();
+        menu.Items.Add(quitItem);
+
+        if (IsDocked)
+        {
+            // Required with WS_EX_NOACTIVATE so clicking outside dismisses the context menu cleanly.
+            _dockController.BringWindowToForegroundForMenu();
+        }
 
         menu.IsOpen = true;
     }
 
-    private static StatusPalette GetPalette(PacingStatus status) => status switch
+    private static int StatusSeverity(PacingStatus status) => status switch
     {
-        PacingStatus.UnderPace => new StatusPalette(
-            Start: MediaColor.FromRgb(5, 150, 105),    // Emerald 600
-            Mid: MediaColor.FromRgb(16, 185, 129),     // Emerald 500
-            End: MediaColor.FromRgb(52, 211, 153),     // Emerald 400
-            Glow: MediaColor.FromRgb(110, 231, 183)),  // Emerald 300
-
-        PacingStatus.OnTrack => new StatusPalette(
-            Start: MediaColor.FromRgb(180, 83, 9),     // Amber 700
-            Mid: MediaColor.FromRgb(234, 179, 8),      // Yellow 500
-            End: MediaColor.FromRgb(250, 204, 21),     // Yellow 400
-            Glow: MediaColor.FromRgb(254, 240, 138)),  // Yellow 200
-
-        PacingStatus.NearLimit => new StatusPalette(
-            Start: MediaColor.FromRgb(217, 119, 6),    // Amber 600
-            Mid: MediaColor.FromRgb(249, 115, 22),     // Orange 500
-            End: MediaColor.FromRgb(251, 146, 60),     // Orange 400
-            Glow: MediaColor.FromRgb(253, 186, 116)),  // Orange 300
-
-        PacingStatus.OverPace => new StatusPalette(
-            Start: MediaColor.FromRgb(190, 18, 60),    // Rose 700
-            Mid: MediaColor.FromRgb(244, 63, 94),      // Rose 500
-            End: MediaColor.FromRgb(251, 113, 133),    // Rose 400
-            Glow: MediaColor.FromRgb(253, 164, 175)),  // Rose 300
-
-        _ => new StatusPalette(
-            Start: MediaColor.FromRgb(71, 85, 105),    // Slate 600
-            Mid: MediaColor.FromRgb(100, 116, 139),    // Slate 500
-            End: MediaColor.FromRgb(148, 163, 184),    // Slate 400
-            Glow: MediaColor.FromRgb(203, 213, 225))   // Slate 300
+        PacingStatus.OverPace => 4,
+        PacingStatus.NearLimit => 3,
+        PacingStatus.OnTrack => 2,
+        PacingStatus.UnderPace => 1,
+        _ => 0
     };
-
-    private static MediaColor BlendColor(MediaColor baseColor, MediaColor tint, double amount) =>
-        MediaColor.FromRgb(
-            (byte)Math.Clamp(baseColor.R + (tint.R - baseColor.R) * amount, 0, 255),
-            (byte)Math.Clamp(baseColor.G + (tint.G - baseColor.G) * amount, 0, 255),
-            (byte)Math.Clamp(baseColor.B + (tint.B - baseColor.B) * amount, 0, 255));
-
-    private sealed record StatusPalette(MediaColor Start, MediaColor Mid, MediaColor End, MediaColor Glow);
-
-    [DllImport("user32.dll", EntryPoint = "GetWindowLong")]
-    private static extern int GetWindowLong32(IntPtr hWnd, int nIndex);
-
-    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtr")]
-    private static extern IntPtr GetWindowLongPtr64(IntPtr hWnd, int nIndex);
-
-    [DllImport("user32.dll", EntryPoint = "SetWindowLong")]
-    private static extern int SetWindowLong32(IntPtr hWnd, int nIndex, int dwNewLong);
-
-    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtr")]
-    private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
-
-    private static int GetWindowLong(IntPtr hWnd, int nIndex) =>
-        IntPtr.Size == 8 ? (int)GetWindowLongPtr64(hWnd, nIndex) : GetWindowLong32(hWnd, nIndex);
-
-    private static int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong) =>
-        IntPtr.Size == 8 ? (int)SetWindowLongPtr64(hWnd, nIndex, new IntPtr(dwNewLong)) : SetWindowLong32(hWnd, nIndex, dwNewLong);
 }

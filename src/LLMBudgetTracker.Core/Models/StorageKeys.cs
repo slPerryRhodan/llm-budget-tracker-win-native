@@ -18,6 +18,14 @@ public static class StorageKeys
         public const string FloatingWidgetWidth = "floatingWidget.width";
         public const string FloatingWidgetHeight = "floatingWidget.height";
         public const string FloatingWidgetOpacity = "floatingWidget.opacity";
+        public const string FloatingWidgetDockedToTaskbar = "floatingWidget.dockedToTaskbar";
+        public const string FloatingWidgetTaskbarLocked = "floatingWidget.taskbarLocked";
+        public const string FloatingWidgetTaskbarLayout = "floatingWidget.taskbarLayout";
+        public const string FloatingWidgetDockedStyle = "floatingWidget.dockedStyle";
+        public const string FloatingWidgetTaskbarOffsetX = "floatingWidget.taskbarOffsetX";
+        public const string FloatingWidgetTaskbarMonitor = "floatingWidget.taskbarMonitor";
+        public const string FloatingWidgetDockedWidth = "floatingWidget.dockedWidth";
+        public const string HideSystemTrayIcons = "ui.hideSystemTrayIcons";
         public const string DailyActivityEnabled = "dailyActivityEnabled";
         public const string DailyActivityCache = "dailyActivity.cache";
         public const string ShowRemaining = "showRemaining";
@@ -89,6 +97,10 @@ public static class StorageKeys
         App.TrayIconStyle, App.FloatingWidgetEnabled, App.FloatingWidgetTopmost,
         App.FloatingWidgetLeft, App.FloatingWidgetTop, App.FloatingWidgetWidth,
         App.FloatingWidgetHeight, App.FloatingWidgetOpacity,
+        App.FloatingWidgetDockedToTaskbar, App.FloatingWidgetTaskbarLocked,
+        App.FloatingWidgetTaskbarLayout, App.FloatingWidgetDockedStyle,
+        App.FloatingWidgetTaskbarOffsetX, App.FloatingWidgetTaskbarMonitor,
+        App.FloatingWidgetDockedWidth, App.HideSystemTrayIcons,
         App.DailyActivityEnabled, App.DailyActivityCache, App.ShowRemaining, App.LinePosition,
         App.LiteLLMEnabled, App.ActiveProviderTab, App.FloatingWidgetMetrics,
         Antigravity.Enabled, Antigravity.CliPath, Antigravity.TrayMode,

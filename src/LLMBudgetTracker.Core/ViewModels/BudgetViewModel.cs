@@ -26,6 +26,11 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
     private bool _floatingWidgetEnabled;
     private bool _floatingWidgetTopmost;
     private double _floatingWidgetOpacity;
+    private bool _floatingWidgetDockedToTaskbar;
+    private bool _floatingWidgetTaskbarLocked;
+    private TaskbarWidgetLayoutMode _taskbarWidgetLayout;
+    private DockedWidgetVisualStyle _dockedWidgetStyle;
+    private bool _hideSystemTrayIcons;
     private bool _liteLLMEnabled;
     private ProviderKind _activeProviderTab;
     private IReadOnlySet<string> _floatingWidgetMetrics;
@@ -87,6 +92,11 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
         _floatingWidgetEnabled = _settings.GetBool(StorageKeys.App.FloatingWidgetEnabled) ?? false;
         _floatingWidgetTopmost = _settings.GetBool(StorageKeys.App.FloatingWidgetTopmost) ?? true;
         _floatingWidgetOpacity = Math.Clamp(_settings.GetDouble(StorageKeys.App.FloatingWidgetOpacity) ?? 0.80, 0.0, 1.0);
+        _floatingWidgetDockedToTaskbar = _settings.GetBool(StorageKeys.App.FloatingWidgetDockedToTaskbar) ?? false;
+        _floatingWidgetTaskbarLocked = _settings.GetBool(StorageKeys.App.FloatingWidgetTaskbarLocked) ?? false;
+        _taskbarWidgetLayout = TaskbarWidgetLayoutModeExtensions.Load(_settings);
+        _dockedWidgetStyle = DockedWidgetVisualStyleExtensions.Load(_settings);
+        _hideSystemTrayIcons = (_settings.GetBool(StorageKeys.App.HideSystemTrayIcons) ?? false) && _floatingWidgetEnabled;
         _liteLLMEnabled = _settings.GetBool(StorageKeys.App.LiteLLMEnabled) ?? true;
         _activeProviderTab = ProviderKindExtensions.Parse(_settings.GetString(StorageKeys.App.ActiveProviderTab));
         _floatingWidgetMetrics = ParseFloatingMetrics(_settings.GetString(StorageKeys.App.FloatingWidgetMetrics));
@@ -204,6 +214,11 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
             if (SetProperty(ref _floatingWidgetEnabled, value))
             {
                 _settings.SetBool(StorageKeys.App.FloatingWidgetEnabled, value);
+                // Safety net: hiding the widget must restore system tray icons so the app remains reachable.
+                if (!value && _hideSystemTrayIcons)
+                {
+                    HideSystemTrayIcons = false;
+                }
             }
         }
     }
@@ -232,6 +247,80 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
             }
         }
     }
+
+    public bool FloatingWidgetDockedToTaskbar
+    {
+        get => _floatingWidgetDockedToTaskbar;
+        set
+        {
+            if (SetProperty(ref _floatingWidgetDockedToTaskbar, value))
+            {
+                _settings.SetBool(StorageKeys.App.FloatingWidgetDockedToTaskbar, value);
+                if (value && !_floatingWidgetEnabled)
+                {
+                    FloatingWidgetEnabled = true;
+                }
+            }
+        }
+    }
+
+    public bool FloatingWidgetTaskbarLocked
+    {
+        get => _floatingWidgetTaskbarLocked;
+        set
+        {
+            if (SetProperty(ref _floatingWidgetTaskbarLocked, value))
+            {
+                _settings.SetBool(StorageKeys.App.FloatingWidgetTaskbarLocked, value);
+            }
+        }
+    }
+
+    public TaskbarWidgetLayoutMode TaskbarWidgetLayout
+    {
+        get => _taskbarWidgetLayout;
+        set
+        {
+            if (SetProperty(ref _taskbarWidgetLayout, value))
+            {
+                value.Save(_settings);
+            }
+        }
+    }
+
+    public DockedWidgetVisualStyle DockedWidgetStyle
+    {
+        get => _dockedWidgetStyle;
+        set
+        {
+            if (SetProperty(ref _dockedWidgetStyle, value))
+            {
+                value.Save(_settings);
+            }
+        }
+    }
+
+    public bool HideSystemTrayIcons
+    {
+        get => _hideSystemTrayIcons;
+        set
+        {
+            if (value && !_floatingWidgetEnabled)
+            {
+                // Safety net: ensure widget is visible before hiding tray icons.
+                FloatingWidgetEnabled = true;
+            }
+
+            if (SetProperty(ref _hideSystemTrayIcons, value))
+            {
+                _settings.SetBool(StorageKeys.App.HideSystemTrayIcons, value);
+            }
+        }
+    }
+
+    public event Action? TaskbarAutoPositionRequested;
+
+    public void RequestTaskbarAutoPosition() => TaskbarAutoPositionRequested?.Invoke();
 
     public bool LiteLLMEnabled
     {

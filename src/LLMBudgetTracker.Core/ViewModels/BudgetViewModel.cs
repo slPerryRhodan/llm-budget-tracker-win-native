@@ -79,6 +79,7 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
 #endif
 
         DevMode = new DevModeSettings(_settings);
+        DevMode.PropertyChanged += OnDevModePropertyChanged;
         RequestLogger = new RequestLogger(_encryptedStore, () => _now().ToUniversalTime());
 
         _endpointUrl = _settings.GetString(StorageKeys.App.EndpointUrl) ?? "";
@@ -96,7 +97,7 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
         _floatingWidgetTaskbarLocked = _settings.GetBool(StorageKeys.App.FloatingWidgetTaskbarLocked) ?? false;
         _taskbarWidgetLayout = TaskbarWidgetLayoutModeExtensions.Load(_settings);
         _dockedWidgetStyle = DockedWidgetVisualStyleExtensions.Load(_settings);
-        _hideSystemTrayIcons = (_settings.GetBool(StorageKeys.App.HideSystemTrayIcons) ?? false) && _floatingWidgetEnabled;
+        _hideSystemTrayIcons = _settings.GetBool(StorageKeys.App.HideSystemTrayIcons) ?? false;
         _liteLLMEnabled = _settings.GetBool(StorageKeys.App.LiteLLMEnabled) ?? true;
         _activeProviderTab = ProviderKindExtensions.Parse(_settings.GetString(StorageKeys.App.ActiveProviderTab));
         _floatingWidgetMetrics = ParseFloatingMetrics(_settings.GetString(StorageKeys.App.FloatingWidgetMetrics));
@@ -125,8 +126,23 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
             if (SetProperty(ref _endpointUrl, value))
             {
                 _settings.SetString(StorageKeys.App.EndpointUrl, value);
+                OnPropertyChanged(nameof(IsLiteLLMConfigured));
+                OnPropertyChanged(nameof(IsLiteLLMActive));
             }
         }
+    }
+
+    public bool IsLiteLLMConfigured =>
+        DevMode.IsEnabled || (!string.IsNullOrWhiteSpace(_endpointUrl) && _secrets.IsConfigured);
+
+    public bool IsLiteLLMActive =>
+        _liteLLMEnabled && IsLiteLLMConfigured;
+
+    public void NotifyCredentialsChanged()
+    {
+        OnPropertyChanged(nameof(IsLiteLLMConfigured));
+        OnPropertyChanged(nameof(IsLiteLLMActive));
+        NotifyDisplayComputedProperties();
     }
 
     public int UpdateIntervalMinutes
@@ -214,11 +230,6 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
             if (SetProperty(ref _floatingWidgetEnabled, value))
             {
                 _settings.SetBool(StorageKeys.App.FloatingWidgetEnabled, value);
-                // Safety net: hiding the widget must restore system tray icons so the app remains reachable.
-                if (!value && _hideSystemTrayIcons)
-                {
-                    HideSystemTrayIcons = false;
-                }
             }
         }
     }
@@ -305,17 +316,18 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
         get => _hideSystemTrayIcons;
         set
         {
-            if (value && !_floatingWidgetEnabled)
-            {
-                // Safety net: ensure widget is visible before hiding tray icons.
-                FloatingWidgetEnabled = true;
-            }
-
             if (SetProperty(ref _hideSystemTrayIcons, value))
             {
                 _settings.SetBool(StorageKeys.App.HideSystemTrayIcons, value);
+                OnPropertyChanged(nameof(ShowProviderTrayIcons));
             }
         }
+    }
+
+    public bool ShowProviderTrayIcons
+    {
+        get => !_hideSystemTrayIcons;
+        set => HideSystemTrayIcons = !value;
     }
 
     public event Action? TaskbarAutoPositionRequested;
@@ -334,6 +346,7 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
                 {
                     ClearNotConfigured();
                 }
+                OnPropertyChanged(nameof(IsLiteLLMActive));
                 NotifyDisplayComputedProperties();
             }
         }
@@ -388,7 +401,7 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
 
     public FloatingWidgetRow? GetLiteLLMFloatingRow()
     {
-        if (!LiteLLMEnabled || !_floatingWidgetMetrics.Contains(FloatingMetricKeys.LiteLLM))
+        if (!IsLiteLLMActive || !_floatingWidgetMetrics.Contains(FloatingMetricKeys.LiteLLM))
         {
             return null;
         }
@@ -1344,8 +1357,19 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(SafeSpendLine));
     }
 
+    private void OnDevModePropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(DevModeSettings.IsEnabled))
+        {
+            OnPropertyChanged(nameof(IsLiteLLMConfigured));
+            OnPropertyChanged(nameof(IsLiteLLMActive));
+            NotifyDisplayComputedProperties();
+        }
+    }
+
     public void Dispose()
     {
+        DevMode.PropertyChanged -= OnDevModePropertyChanged;
         _timerCts?.Cancel();
         _timerCts?.Dispose();
         _networkMonitor.BecameReachable -= OnBecameReachable;

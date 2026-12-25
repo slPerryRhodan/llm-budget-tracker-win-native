@@ -2,396 +2,675 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Settings — LLM Budget Tracker"
-        Width="520"
-        Height="640"
-        MinWidth="480"
+        Width="720"
+        Height="620"
+        MinWidth="640"
         MinHeight="500"
         WindowStartupLocation="CenterScreen">
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="16">
-            <!-- LiteLLM Connection Section -->
-            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
-                <StackPanel>
-                    <CheckBox x:Name="LiteLLMEnabledCheckBox"
-                              Content="Enable LiteLLM Proxy Provider"
-                              FontWeight="SemiBold"
-                              Margin="0,0,0,8"
-                              Click="OnLiteLLMEnabledClick" />
-
-                    <Expander x:Name="ConnectionExpander" IsExpanded="True">
-                        <Expander.Header>
-                            <DockPanel Width="440">
-                                <TextBlock DockPanel.Dock="Left" Text="LiteLLM Connection" FontWeight="SemiBold" FontSize="13.5" />
-                                <TextBlock x:Name="ConnectionSummaryText"
-                                           DockPanel.Dock="Right"
-                                           FontSize="12"
-                                           Opacity="0.7"
-                                           VerticalAlignment="Center" />
-                            </DockPanel>
-                        </Expander.Header>
-                        <StackPanel Margin="0,10,0,0">
-                        <TextBlock Text="LiteLLM Proxy URL" FontSize="12" Margin="0,0,0,4" />
-                        <TextBox x:Name="ProxyUrlBox"
-                                 TextChanged="OnConnectionInputChanged"
-                                 Margin="0,0,0,4" />
-                        <TextBlock x:Name="UrlValidationText"
-                                   FontSize="11.5"
-                                   Foreground="#EF4444"
-                                   Visibility="Collapsed"
-                                   Margin="0,0,0,6"
-                                   TextWrapping="Wrap" />
-
-                        <TextBlock Text="API Key" FontSize="12" Margin="0,6,0,4" />
-                        <PasswordBox x:Name="ApiKeyBox"
-                                     PasswordChanged="OnConnectionInputChanged"
-                                     Margin="0,0,0,4" />
-                        <TextBlock x:Name="SavedKeyHintText"
-                                   Text="Leave the API key empty to keep using the saved key."
-                                   FontSize="11.5"
-                                   Opacity="0.7"
-                                   Visibility="Collapsed"
-                                   Margin="0,0,0,6" />
-
-                        <Border x:Name="CredentialNoticeBorder"
+    <Window.Resources>
+        <Style x:Key="NavRadioStyle" TargetType="RadioButton">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontWeight" Value="Normal" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            <Setter Property="Margin" Value="8,2" />
+            <Setter Property="Padding" Value="12,9" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="NavBorder"
                                 CornerRadius="6"
-                                Padding="8"
-                                Background="#1A888888"
-                                Margin="0,4,0,10">
-                            <TextBlock Text="Your API key is securely stored in Windows Credential Manager (local device, current user scope) and is never written in plaintext to disk."
-                                       FontSize="11.5"
-                                       Opacity="0.8"
-                                       TextWrapping="Wrap" />
+                                Background="Transparent">
+                            <Grid>
+                                <Border x:Name="ActiveIndicator"
+                                        Width="3"
+                                        Height="16"
+                                        CornerRadius="1.5"
+                                        HorizontalAlignment="Left"
+                                        VerticalAlignment="Center"
+                                        Margin="0,0,0,0"
+                                        Background="#3B82F6"
+                                        Visibility="Collapsed" />
+                                <ContentPresenter Margin="{TemplateBinding Padding}"
+                                                  HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                  VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                            </Grid>
                         </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="NavBorder" Property="Background" Value="#14888888" />
+                                <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="NavBorder" Property="Background" Value="#20888888" />
+                                <Setter TargetName="ActiveIndicator" Property="Visibility" Value="Visible" />
+                                <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
 
-                        <DockPanel>
-                            <TextBlock x:Name="ConnectionStatusText"
-                                       DockPanel.Dock="Left"
-                                       VerticalAlignment="Center"
-                                       FontSize="12"
-                                       TextWrapping="Wrap"
-                                       MaxWidth="240" />
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                <Button x:Name="TestConnectionButton"
-                                        Content="Test Connection"
-                                        Padding="10,5"
-                                        Margin="0,0,8,0"
-                                        Click="OnTestConnectionClick" />
-                                <Button x:Name="SaveConnectionButton"
-                                        Content="Save"
-                                        Padding="14,5"
-                                        Click="OnSaveConnectionClick" />
-                            </StackPanel>
-                        </DockPanel>
-                    </StackPanel>
-                </Expander>
+        <Style x:Key="StatusPillBorderStyle" TargetType="Border">
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="9,3" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Background" Value="#1F888888" />
+        </Style>
+
+        <Style x:Key="PageTitleStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="20" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+            <Setter Property="Margin" Value="0,0,0,4" />
+        </Style>
+
+        <Style x:Key="PageSubtitleStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Margin" Value="0,0,0,16" />
+        </Style>
+
+        <Style x:Key="CardTitleStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+            <Setter Property="Margin" Value="0,0,0,10" />
+        </Style>
+
+        <Style x:Key="HelperTextStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="196" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Left Navigation Sidebar -->
+        <Border Grid.Column="0"
+                Background="#0A888888"
+                BorderThickness="0,0,1,0"
+                BorderBrush="{DynamicResource ControlElevationBorderBrush}">
+            <DockPanel LastChildFill="True">
+                <TextBlock DockPanel.Dock="Top"
+                           Text="Settings"
+                           FontSize="16"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                           Margin="20,20,16,14" />
+
+                <!-- Version Footer (tap 7x in DEBUG to toggle Dev Mode) -->
+                <TextBlock x:Name="VersionFooterText"
+                           DockPanel.Dock="Bottom"
+                           HorizontalAlignment="Left"
+                           FontSize="11"
+                           Opacity="0.6"
+                           Margin="20,8,16,16"
+                           Cursor="Hand"
+                           MouseLeftButtonUp="OnVersionFooterClick" />
+
+                <StackPanel Margin="0,2,0,0">
+                    <RadioButton x:Name="NavProviders"
+                                 GroupName="SettingsNav"
+                                 Style="{StaticResource NavRadioStyle}"
+                                 Content="Providers"
+                                 Checked="OnNavSelectionChanged" />
+                    <RadioButton x:Name="NavAppearanceTray"
+                                 GroupName="SettingsNav"
+                                 Style="{StaticResource NavRadioStyle}"
+                                 Content="Appearance &amp; Tray"
+                                 Checked="OnNavSelectionChanged" />
+                    <RadioButton x:Name="NavWidget"
+                                 GroupName="SettingsNav"
+                                 Style="{StaticResource NavRadioStyle}"
+                                 Content="Taskbar &amp; Widget"
+                                 Checked="OnNavSelectionChanged" />
+                    <RadioButton x:Name="NavGeneral"
+                                 GroupName="SettingsNav"
+                                 Style="{StaticResource NavRadioStyle}"
+                                 Content="General"
+                                 Checked="OnNavSelectionChanged" />
                 </StackPanel>
-            </Border>
+            </DockPanel>
+        </Border>
 
-            <!-- Antigravity / Gemini Provider Section -->
-            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
-                <StackPanel>
-                    <DockPanel Margin="0,0,0,8">
-                        <CheckBox x:Name="AntigravityEnabledCheckBox"
-                                  DockPanel.Dock="Left"
-                                  Content="Enable Antigravity / Gemini Provider"
-                                  FontWeight="SemiBold"
-                                  Click="OnAntigravityEnabledClick" />
-                        <TextBlock x:Name="AntigravityDetectedBadge"
-                                   DockPanel.Dock="Right"
-                                   FontSize="11.5"
-                                   Opacity="0.7"
-                                   VerticalAlignment="Center" />
-                    </DockPanel>
+        <!-- Right Page Content Area -->
+        <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+            <Grid Margin="24,20,24,24">
+                <!-- PAGE 1: Providers -->
+                <StackPanel x:Name="PageProviders" Visibility="Visible">
+                    <TextBlock Text="Providers" Style="{StaticResource PageTitleStyle}" />
+                    <TextBlock Text="Connect and configure your LLM budget and quota sources." Style="{StaticResource PageSubtitleStyle}" />
 
-                    <StackPanel x:Name="AntigravitySettingsPanel">
-                        <TextBlock Text="Custom agy.exe path (optional — leave blank to auto-detect on PATH)"
-                                   FontSize="12"
-                                   Margin="0,2,0,4" />
-                        <TextBox x:Name="AntigravityCliPathBox"
-                                 TextChanged="OnAntigravityPathChanged"
-                                 Margin="0,0,0,8" />
+                    <!-- LiteLLM Provider Card -->
+                    <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <DockPanel LastChildFill="False">
+                                <CheckBox x:Name="LiteLLMEnabledCheckBox"
+                                          DockPanel.Dock="Left"
+                                          Content="LiteLLM Proxy"
+                                          FontWeight="SemiBold"
+                                          FontSize="13.5"
+                                          VerticalAlignment="Center"
+                                          Click="OnLiteLLMEnabledClick" />
+                                <Border x:Name="LiteLLMStatusPill"
+                                        DockPanel.Dock="Right"
+                                        Style="{StaticResource StatusPillBorderStyle}">
+                                    <TextBlock x:Name="LiteLLMStatusBadge"
+                                               FontSize="11.5"
+                                               FontWeight="SemiBold" />
+                                </Border>
+                            </DockPanel>
 
-                        <DockPanel Margin="0,0,0,10">
-                            <TextBlock x:Name="AntigravityStatusText"
-                                       DockPanel.Dock="Left"
-                                       VerticalAlignment="Center"
-                                       FontSize="12"
-                                       TextWrapping="Wrap"
-                                       MaxWidth="250" />
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                <Button x:Name="TestAntigravityButton"
-                                        Content="Test CLI"
-                                        Padding="10,5"
-                                        Margin="0,0,8,0"
-                                        Click="OnTestAntigravityClick" />
-                                <Button Content="Save Path"
-                                        Padding="12,5"
-                                        Click="OnSaveAntigravityPathClick" />
+                            <StackPanel x:Name="LiteLLMBodyPanel" Margin="0,12,0,0">
+                                <Expander x:Name="ConnectionExpander" IsExpanded="True">
+                                    <Expander.Header>
+                                        <DockPanel MinWidth="280">
+                                            <TextBlock DockPanel.Dock="Left"
+                                                       Text="Connection Credentials"
+                                                       FontWeight="SemiBold"
+                                                       FontSize="12.5" />
+                                            <TextBlock x:Name="ConnectionSummaryText"
+                                                       DockPanel.Dock="Right"
+                                                       FontSize="11.5"
+                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                       Margin="12,0,0,0"
+                                                       VerticalAlignment="Center" />
+                                        </DockPanel>
+                                    </Expander.Header>
+                                    <StackPanel Margin="0,10,0,4">
+                                        <TextBlock Text="LiteLLM Proxy URL" FontSize="12" Margin="0,0,0,4" />
+                                        <TextBox x:Name="ProxyUrlBox"
+                                                 TextChanged="OnConnectionInputChanged"
+                                                 Margin="0,0,0,4" />
+                                        <TextBlock x:Name="UrlValidationText"
+                                                   FontSize="11.5"
+                                                   Foreground="#EF4444"
+                                                   Visibility="Collapsed"
+                                                   Margin="0,0,0,6"
+                                                   TextWrapping="Wrap" />
+
+                                        <TextBlock Text="API Key" FontSize="12" Margin="0,6,0,4" />
+                                        <PasswordBox x:Name="ApiKeyBox"
+                                                     PasswordChanged="OnConnectionInputChanged"
+                                                     Margin="0,0,0,4" />
+                                        <TextBlock x:Name="SavedKeyHintText"
+                                                   Text="Leave the API key empty to keep using the saved key."
+                                                   Style="{StaticResource HelperTextStyle}"
+                                                   Visibility="Collapsed"
+                                                   Margin="0,0,0,6" />
+
+                                        <Border x:Name="CredentialNoticeBorder"
+                                                CornerRadius="6"
+                                                Padding="8"
+                                                Background="#1A888888"
+                                                Margin="0,4,0,10">
+                                            <TextBlock Text="Your API key is securely stored in Windows Credential Manager (local device, current user scope) and is never written in plaintext to disk."
+                                                       Style="{StaticResource HelperTextStyle}" />
+                                        </Border>
+
+                                        <DockPanel>
+                                            <TextBlock x:Name="ConnectionStatusText"
+                                                       DockPanel.Dock="Left"
+                                                       VerticalAlignment="Center"
+                                                       FontSize="12"
+                                                       TextWrapping="Wrap"
+                                                       MaxWidth="240" />
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                <Button x:Name="TestConnectionButton"
+                                                        Content="Test Connection"
+                                                        Padding="10,5"
+                                                        Margin="0,0,8,0"
+                                                        Click="OnTestConnectionClick" />
+                                                <Button x:Name="SaveConnectionButton"
+                                                        Content="Save"
+                                                        Padding="14,5"
+                                                        Click="OnSaveConnectionClick" />
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </StackPanel>
+                                </Expander>
+
+                                <Separator Margin="0,12,0,10" Opacity="0.4" />
+
+                                <CheckBox x:Name="DailyActivityCheckBox"
+                                          Content="Show Daily Activity charts and details"
+                                          Click="OnDailyActivityClick" />
+                                <TextBlock Text="Fetches per-day and per-model LiteLLM spend breakdowns for the Overview and Dashboard."
+                                           Style="{StaticResource HelperTextStyle}"
+                                           Margin="22,3,0,0" />
                             </StackPanel>
-                        </DockPanel>
+                        </StackPanel>
+                    </Border>
 
-                        <DockPanel Margin="0,0,0,8">
-                            <TextBlock DockPanel.Dock="Left" Text="Antigravity Tray Mode" VerticalAlignment="Center" />
-                            <ComboBox x:Name="AntigravityTrayModeCombo"
-                                      DockPanel.Dock="Right"
-                                      Width="210"
-                                      SelectionChanged="OnAntigravityTrayOptionsChanged" />
-                        </DockPanel>
+                    <!-- Antigravity / Gemini Provider Card -->
+                    <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <DockPanel LastChildFill="False">
+                                <CheckBox x:Name="AntigravityEnabledCheckBox"
+                                          DockPanel.Dock="Left"
+                                          Content="Antigravity / Gemini"
+                                          FontWeight="SemiBold"
+                                          FontSize="13.5"
+                                          VerticalAlignment="Center"
+                                          Click="OnAntigravityEnabledClick" />
+                                <Border x:Name="AntigravityStatusPill"
+                                        DockPanel.Dock="Right"
+                                        Style="{StaticResource StatusPillBorderStyle}">
+                                    <TextBlock x:Name="AntigravityStatusBadge"
+                                               FontSize="11.5"
+                                               FontWeight="SemiBold" />
+                                </Border>
+                            </DockPanel>
 
-                        <DockPanel x:Name="AntigravityPinnedBucketRow" Margin="0,0,0,8" Visibility="Collapsed">
-                            <TextBlock DockPanel.Dock="Left" Text="Pinned Quota Metric" VerticalAlignment="Center" />
-                            <ComboBox x:Name="AntigravityPinnedBucketCombo"
-                                      DockPanel.Dock="Right"
-                                      Width="210"
-                                      SelectionChanged="OnAntigravityTrayOptionsChanged" />
-                        </DockPanel>
+                            <StackPanel x:Name="AntigravitySettingsPanel" Margin="0,12,0,0">
+                                <Expander x:Name="AntigravityCliExpander" IsExpanded="True">
+                                    <Expander.Header>
+                                        <DockPanel MinWidth="280">
+                                            <TextBlock DockPanel.Dock="Left"
+                                                       Text="CLI Configuration"
+                                                       FontWeight="SemiBold"
+                                                       FontSize="12.5" />
+                                            <TextBlock x:Name="AntigravityCliSummaryText"
+                                                       DockPanel.Dock="Right"
+                                                       FontSize="11.5"
+                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                       Margin="12,0,0,0"
+                                                       VerticalAlignment="Center" />
+                                        </DockPanel>
+                                    </Expander.Header>
+                                    <StackPanel Margin="0,10,0,4">
+                                        <TextBlock Text="Custom agy.exe path (optional — leave blank to auto-detect on PATH)"
+                                                   FontSize="12"
+                                                   Margin="0,0,0,4" />
+                                        <TextBox x:Name="AntigravityCliPathBox"
+                                                 TextChanged="OnAntigravityPathChanged"
+                                                 Margin="0,0,0,8" />
 
-                        <StackPanel x:Name="AntigravityExtraIconsPanel" Margin="0,0,0,8" Visibility="Collapsed">
-                            <TextBlock Text="Separate tray icons to display:" FontSize="12" Opacity="0.8" Margin="0,0,0,4" />
+                                        <DockPanel>
+                                            <TextBlock x:Name="AntigravityStatusText"
+                                                       DockPanel.Dock="Left"
+                                                       VerticalAlignment="Center"
+                                                       FontSize="12"
+                                                       TextWrapping="Wrap"
+                                                       MaxWidth="240" />
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                <Button x:Name="TestAntigravityButton"
+                                                        Content="Test CLI"
+                                                        Padding="10,5"
+                                                        Margin="0,0,8,0"
+                                                        Click="OnTestAntigravityClick" />
+                                                <Button Content="Save Path"
+                                                        Padding="12,5"
+                                                        Click="OnSaveAntigravityPathClick" />
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </StackPanel>
+                                </Expander>
+
+                                <Separator Margin="0,12,0,10" Opacity="0.4" />
+
+                                <CheckBox x:Name="AntigravityNotificationsCheckBox"
+                                          Content="Notify via Windows Toast at 20% / 5% remaining and on quota reset"
+                                          Click="OnAntigravityNotificationsClick" />
+                                <TextBlock Text="Alerts are delivered through the always-on LLM Budget Tracker system tray icon."
+                                           Style="{StaticResource HelperTextStyle}"
+                                           Margin="22,3,0,0" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- PAGE 2: Appearance & Tray -->
+                <StackPanel x:Name="PageAppearanceTray" Visibility="Collapsed">
+                    <TextBlock Text="Appearance &amp; Tray" Style="{StaticResource PageTitleStyle}" />
+                    <TextBlock Text="Customize how usage metrics look across provider tray icons and the widget." Style="{StaticResource PageSubtitleStyle}" />
+
+                    <!-- No Provider Banner -->
+                    <Border x:Name="TrayNoProviderBanner"
+                            Style="{StaticResource CardBorderStyle}"
+                            Background="#18F59E0B"
+                            Margin="0,0,0,12"
+                            Visibility="Collapsed">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Left" Margin="0,0,12,0">
+                                <TextBlock Text="No provider configured yet" FontWeight="SemiBold" FontSize="13" />
+                                <TextBlock Text="Enable and configure LiteLLM or Antigravity to unlock provider-specific display options."
+                                           Style="{StaticResource HelperTextStyle}"
+                                           Margin="0,2,0,0" />
+                            </StackPanel>
+                            <Button DockPanel.Dock="Right"
+                                    Content="Configure Providers &#x2192;"
+                                    VerticalAlignment="Center"
+                                    Padding="10,5"
+                                    Click="OnGoToProvidersClick" />
+                        </DockPanel>
+                    </Border>
+
+                    <!-- Card 1: Style & Format (always visible — applies to both Tray & Widget) -->
+                    <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Text="Style &amp; Format" Style="{StaticResource CardTitleStyle}" />
+
+                            <DockPanel Margin="0,0,0,10">
+                                <TextBlock DockPanel.Dock="Left" Text="Indicator Style" VerticalAlignment="Center" />
+                                <ComboBox x:Name="IndicatorStyleCombo"
+                                          DockPanel.Dock="Right"
+                                          Width="190"
+                                          SelectionChanged="OnDisplayChanged" />
+                            </DockPanel>
+
+                            <DockPanel x:Name="LinePositionRow" Margin="0,0,0,10" Visibility="Collapsed">
+                                <TextBlock DockPanel.Dock="Left" Text="Line Position" VerticalAlignment="Center" />
+                                <ComboBox x:Name="LinePositionCombo"
+                                          DockPanel.Dock="Right"
+                                          Width="190"
+                                          SelectionChanged="OnDisplayChanged" />
+                            </DockPanel>
+
+                            <DockPanel x:Name="LiteLLMDisplayModeRow" Margin="0,0,0,10" Visibility="Collapsed">
+                                <StackPanel DockPanel.Dock="Left" VerticalAlignment="Center">
+                                    <TextBlock Text="LiteLLM Value Format" />
+                                    <TextBlock Text="Antigravity quotas are always shown as percentages."
+                                               Style="{StaticResource HelperTextStyle}" />
+                                </StackPanel>
+                                <ComboBox x:Name="DisplayModeCombo"
+                                          DockPanel.Dock="Right"
+                                          Width="190"
+                                          VerticalAlignment="Center"
+                                          SelectionChanged="OnDisplayChanged" />
+                            </DockPanel>
+
+                            <CheckBox x:Name="ShowRemainingCheckBox"
+                                      Content="Show remaining instead of used"
+                                      Margin="0,2,0,3"
+                                      Click="OnShowRemainingClick" />
+                            <TextBlock Text="Provider tray icons and the progress bar widget show the remaining budget while the popover headline shows the spent amount."
+                                       Style="{StaticResource HelperTextStyle}"
+                                       Margin="22,0,0,0" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Card 2: System Tray Icons -->
+                    <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Text="System Tray Icons" Style="{StaticResource CardTitleStyle}" />
+
+                            <TextBlock Text="The LLM Budget Tracker app icon always remains in the system tray for quick access to Overview, Dashboard, and Settings."
+                                       Style="{StaticResource HelperTextStyle}"
+                                       Margin="0,0,0,10" />
+
+                            <CheckBox x:Name="ShowProviderTrayIconsCheckBox"
+                                      Content="Show provider metric icons in system tray"
+                                      Click="OnShowProviderTrayIconsClick" />
+
+                            <!-- Antigravity-specific tray controls (visible only when ShowProviderTrayIcons && Antigravity.IsActive) -->
+                            <StackPanel x:Name="AntigravityTraySection" Margin="0,14,0,0" Visibility="Collapsed">
+                                <Separator Margin="0,0,0,12" Opacity="0.4" />
+                                <TextBlock Text="Antigravity Tray Icons" FontWeight="SemiBold" FontSize="12.5" Margin="0,0,0,8" />
+
+                                <DockPanel Margin="0,0,0,8">
+                                    <TextBlock DockPanel.Dock="Left" Text="Tray Icon Mode" VerticalAlignment="Center" />
+                                    <ComboBox x:Name="AntigravityTrayModeCombo"
+                                              DockPanel.Dock="Right"
+                                              Width="220"
+                                              SelectionChanged="OnAntigravityTrayOptionsChanged" />
+                                </DockPanel>
+
+                                <DockPanel x:Name="AntigravityPinnedBucketRow" Margin="0,0,0,8" Visibility="Collapsed">
+                                    <TextBlock DockPanel.Dock="Left" Text="Pinned Quota Metric" VerticalAlignment="Center" />
+                                    <ComboBox x:Name="AntigravityPinnedBucketCombo"
+                                              DockPanel.Dock="Right"
+                                              Width="220"
+                                              SelectionChanged="OnAntigravityTrayOptionsChanged" />
+                                </DockPanel>
+
+                                <StackPanel x:Name="AntigravityExtraIconsPanel" Margin="0,2,0,0" Visibility="Collapsed">
+                                    <TextBlock Text="Separate tray icons to display:" FontSize="12" Opacity="0.85" Margin="0,0,0,6" />
+                                    <WrapPanel>
+                                        <CheckBox x:Name="ExtraIconGemini5h" Content="Gemini 5h" Margin="0,0,14,6" Click="OnExtraTrayBucketsChanged" />
+                                        <CheckBox x:Name="ExtraIconGeminiWeekly" Content="Gemini Weekly" Margin="0,0,14,6" Click="OnExtraTrayBucketsChanged" />
+                                        <CheckBox x:Name="ExtraIcon3p5h" Content="Claude/GPT 5h" Margin="0,0,14,6" Click="OnExtraTrayBucketsChanged" />
+                                        <CheckBox x:Name="ExtraIcon3pWeekly" Content="Claude/GPT Weekly" Margin="0,0,14,6" Click="OnExtraTrayBucketsChanged" />
+                                    </WrapPanel>
+                                </StackPanel>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- PAGE 3: Taskbar & Widget -->
+                <StackPanel x:Name="PageWidget" Visibility="Collapsed">
+                    <TextBlock Text="Taskbar &amp; Widget" Style="{StaticResource PageTitleStyle}" />
+                    <TextBlock Text="Show live progress bars on your desktop or docked directly in the Windows taskbar." Style="{StaticResource PageSubtitleStyle}" />
+
+                    <!-- No Provider Banner -->
+                    <Border x:Name="WidgetNoProviderBanner"
+                            Style="{StaticResource CardBorderStyle}"
+                            Background="#18F59E0B"
+                            Margin="0,0,0,12"
+                            Visibility="Collapsed">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Left" Margin="0,0,12,0">
+                                <TextBlock Text="No provider configured yet" FontWeight="SemiBold" FontSize="13" />
+                                <TextBlock Text="Enable and configure LiteLLM or Antigravity to display live usage metrics in the widget."
+                                           Style="{StaticResource HelperTextStyle}"
+                                           Margin="0,2,0,0" />
+                            </StackPanel>
+                            <Button DockPanel.Dock="Right"
+                                    Content="Configure Providers &#x2192;"
+                                    VerticalAlignment="Center"
+                                    Padding="10,5"
+                                    Click="OnGoToProvidersClick" />
+                        </DockPanel>
+                    </Border>
+
+                    <!-- Card 1: Progress Bar Widget -->
+                    <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Text="Progress Bar Widget" Style="{StaticResource CardTitleStyle}" />
+
+                            <CheckBox x:Name="FloatingWidgetCheckBox"
+                                      Content="Show Progress Bar Widget"
+                                      FontWeight="Medium"
+                                      Click="OnFloatingWidgetClick" />
+
+                            <StackPanel x:Name="WidgetOptionsPanel" Margin="0,14,0,0" Visibility="Collapsed">
+                                <DockPanel Margin="0,0,0,12">
+                                    <TextBlock DockPanel.Dock="Left" Text="Placement" VerticalAlignment="Center" />
+                                    <Border DockPanel.Dock="Right" Style="{StaticResource SegmentedContainerStyle}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <RadioButton x:Name="PlacementFloatingRadio"
+                                                         GroupName="WidgetPlacement"
+                                                         Style="{StaticResource SegmentedRadioStyle}"
+                                                         Content="Floating Window"
+                                                         Click="OnPlacementChanged" />
+                                            <RadioButton x:Name="PlacementDockedRadio"
+                                                         GroupName="WidgetPlacement"
+                                                         Style="{StaticResource SegmentedRadioStyle}"
+                                                         Content="Docked on Taskbar"
+                                                         Click="OnPlacementChanged" />
+                                        </StackPanel>
+                                    </Border>
+                                </DockPanel>
+
+                                <!-- Docked-only controls -->
+                                <StackPanel x:Name="DockedOptionsPanel" Visibility="Collapsed">
+                                    <DockPanel x:Name="DockedLayoutRow" Margin="0,0,0,10">
+                                        <TextBlock DockPanel.Dock="Left"
+                                                   Text="Multi-Metric Layout"
+                                                   VerticalAlignment="Center" />
+                                        <ComboBox x:Name="DockedLayoutCombo"
+                                                  DockPanel.Dock="Right"
+                                                  Width="190"
+                                                  SelectionChanged="OnDockedOptionsChanged" />
+                                    </DockPanel>
+
+                                    <DockPanel x:Name="DockedStyleRow" Margin="0,0,0,10">
+                                        <TextBlock DockPanel.Dock="Left"
+                                                   Text="Taskbar Visual Style"
+                                                   VerticalAlignment="Center" />
+                                        <ComboBox x:Name="DockedStyleCombo"
+                                                  DockPanel.Dock="Right"
+                                                  Width="190"
+                                                  SelectionChanged="OnDockedOptionsChanged" />
+                                    </DockPanel>
+
+                                    <DockPanel x:Name="DockedLockRow" Margin="0,0,0,10">
+                                        <CheckBox x:Name="TaskbarLockedCheckBox"
+                                                  DockPanel.Dock="Left"
+                                                  Content="Lock position on taskbar"
+                                                  VerticalAlignment="Center"
+                                                  Click="OnTaskbarLockedClick" />
+                                        <Button x:Name="ResetTaskbarPositionButton"
+                                                DockPanel.Dock="Right"
+                                                Content="Auto-Position"
+                                                Padding="10,4"
+                                                Click="OnResetTaskbarPositionClick" />
+                                    </DockPanel>
+                                </StackPanel>
+
+                                <!-- Floating-only controls -->
+                                <StackPanel x:Name="FloatingOnlyOptionsPanel" Visibility="Collapsed">
+                                    <CheckBox x:Name="FloatingWidgetTopmostCheckBox"
+                                              Content="Keep floating widget always on top of other windows"
+                                              Margin="0,0,0,10"
+                                              Click="OnFloatingWidgetTopmostClick" />
+                                </StackPanel>
+
+                                <!-- Opacity (Floating or Smoked Glass Pill) -->
+                                <DockPanel x:Name="FloatingWidgetOpacityRow" Visibility="Collapsed">
+                                    <TextBlock DockPanel.Dock="Left"
+                                               Text="Opacity"
+                                               VerticalAlignment="Center" />
+                                    <StackPanel DockPanel.Dock="Right"
+                                                Orientation="Horizontal"
+                                                VerticalAlignment="Center">
+                                        <Slider x:Name="FloatingWidgetOpacitySlider"
+                                                Minimum="0"
+                                                Maximum="100"
+                                                Width="148"
+                                                VerticalAlignment="Center"
+                                                IsMoveToPointEnabled="True"
+                                                ValueChanged="OnFloatingWidgetOpacityChanged" />
+                                        <TextBlock x:Name="FloatingWidgetOpacityText"
+                                                   Text="80%"
+                                                   Width="40"
+                                                   TextAlignment="Right"
+                                                   FontSize="12"
+                                                   Opacity="0.85"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Card 2: Visible Metrics (only when widget enabled AND >= 2 active metrics) -->
+                    <Border x:Name="WidgetMetricsCard"
+                            Style="{StaticResource CardBorderStyle}"
+                            Margin="0,0,0,12"
+                            Visibility="Collapsed">
+                        <StackPanel>
+                            <TextBlock Text="Visible Metrics" Style="{StaticResource CardTitleStyle}" />
+                            <TextBlock Text="Choose which active metrics appear in the Progress Bar Widget."
+                                       Style="{StaticResource HelperTextStyle}"
+                                       Margin="0,0,0,10" />
                             <WrapPanel>
-                                <CheckBox x:Name="ExtraIconGemini5h" Content="Gemini 5h" Margin="0,0,12,4" Click="OnExtraTrayBucketsChanged" />
-                                <CheckBox x:Name="ExtraIconGeminiWeekly" Content="Gemini Weekly" Margin="0,0,12,4" Click="OnExtraTrayBucketsChanged" />
-                                <CheckBox x:Name="ExtraIcon3p5h" Content="Claude/GPT 5h" Margin="0,0,12,4" Click="OnExtraTrayBucketsChanged" />
-                                <CheckBox x:Name="ExtraIcon3pWeekly" Content="Claude/GPT Weekly" Margin="0,0,12,4" Click="OnExtraTrayBucketsChanged" />
+                                <CheckBox x:Name="FloatMetricLiteLLM" Content="LiteLLM Budget" Margin="0,0,16,6" Click="OnFloatingMetricsChanged" />
+                                <CheckBox x:Name="FloatMetricGemini5h" Content="Gemini 5h" Margin="0,0,16,6" Click="OnFloatingMetricsChanged" />
+                                <CheckBox x:Name="FloatMetricGeminiWeekly" Content="Gemini Weekly" Margin="0,0,16,6" Click="OnFloatingMetricsChanged" />
+                                <CheckBox x:Name="FloatMetric3p5h" Content="Claude/GPT 5h" Margin="0,0,16,6" Click="OnFloatingMetricsChanged" />
+                                <CheckBox x:Name="FloatMetric3pWeekly" Content="Claude/GPT Weekly" Margin="0,0,16,6" Click="OnFloatingMetricsChanged" />
                             </WrapPanel>
                         </StackPanel>
-
-                        <CheckBox x:Name="AntigravityNotificationsCheckBox"
-                                  Content="Notify via Windows Toast at 20% / 5% remaining and on quota reset"
-                                  Margin="0,2,0,0"
-                                  Click="OnAntigravityNotificationsClick" />
-                    </StackPanel>
+                    </Border>
                 </StackPanel>
-            </Border>
 
-            <!-- General Section -->
-            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
-                <StackPanel>
-                    <TextBlock Text="General" FontWeight="SemiBold" FontSize="13.5" Margin="0,0,0,10" />
+                <!-- PAGE 4: General -->
+                <StackPanel x:Name="PageGeneral" Visibility="Collapsed">
+                    <TextBlock Text="General" Style="{StaticResource PageTitleStyle}" />
+                    <TextBlock Text="Startup behavior, automatic refresh, updates, and reset controls." Style="{StaticResource PageSubtitleStyle}" />
 
-                    <CheckBox x:Name="AutoStartCheckBox"
-                              Content="Launch at Login"
-                              Margin="0,0,0,4"
-                              Click="OnAutoStartClick" />
-                    <TextBlock x:Name="AutoStartErrorText"
-                               FontSize="11.5"
-                               Foreground="#EF4444"
-                               Visibility="Collapsed"
-                               Margin="0,0,0,6" />
+                    <!-- Card 1: Startup & Sync -->
+                    <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Text="Startup &amp; Sync" Style="{StaticResource CardTitleStyle}" />
 
-                    <CheckBox x:Name="CheckUpdatesCheckBox"
-                              Content="Check for Updates (every 12 hours via GitHub Releases)"
-                              Margin="0,4,0,6"
-                              Click="OnCheckUpdatesClick" />
+                            <CheckBox x:Name="AutoStartCheckBox"
+                                      Content="Launch at Login"
+                                      Margin="0,0,0,4"
+                                      Click="OnAutoStartClick" />
+                            <TextBlock x:Name="AutoStartErrorText"
+                                       FontSize="11.5"
+                                       Foreground="#EF4444"
+                                       Visibility="Collapsed"
+                                       TextWrapping="Wrap"
+                                       Margin="22,0,0,8" />
 
-                    <CheckBox x:Name="DailyActivityCheckBox"
-                              Content="Show Daily Activity charts and details"
-                              Margin="0,0,0,10"
-                              Click="OnDailyActivityClick" />
+                            <CheckBox x:Name="CheckUpdatesCheckBox"
+                                      Content="Check for Updates (every 12 hours via GitHub Releases)"
+                                      Margin="0,6,0,12"
+                                      Click="OnCheckUpdatesClick" />
 
-                    <DockPanel>
-                        <TextBlock DockPanel.Dock="Left" Text="Auto-refresh interval" VerticalAlignment="Center" />
-                        <ComboBox x:Name="RefreshIntervalCombo"
-                                  DockPanel.Dock="Right"
-                                  Width="150"
-                                  SelectionChanged="OnRefreshIntervalChanged" />
-                    </DockPanel>
-                </StackPanel>
-            </Border>
-
-            <!-- Display Section -->
-            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
-                <StackPanel>
-                    <TextBlock Text="Display &amp; Taskbar" FontWeight="SemiBold" FontSize="13.5" Margin="0,0,0,10" />
-
-                    <DockPanel Margin="0,0,0,8">
-                        <TextBlock DockPanel.Dock="Left" Text="Status Display Mode" VerticalAlignment="Center" />
-                        <ComboBox x:Name="DisplayModeCombo"
-                                  DockPanel.Dock="Right"
-                                  Width="180"
-                                  SelectionChanged="OnDisplayChanged" />
-                    </DockPanel>
-
-                    <DockPanel Margin="0,0,0,8">
-                        <TextBlock DockPanel.Dock="Left" Text="Indicator Style" VerticalAlignment="Center" />
-                        <ComboBox x:Name="IndicatorStyleCombo"
-                                  DockPanel.Dock="Right"
-                                  Width="180"
-                                  SelectionChanged="OnDisplayChanged" />
-                    </DockPanel>
-
-                    <DockPanel x:Name="LinePositionRow" Margin="0,0,0,8" Visibility="Collapsed">
-                        <TextBlock DockPanel.Dock="Left" Text="Line Position" VerticalAlignment="Center" />
-                        <ComboBox x:Name="LinePositionCombo"
-                                  DockPanel.Dock="Right"
-                                  Width="180"
-                                  SelectionChanged="OnDisplayChanged" />
-                    </DockPanel>
-
-                    <CheckBox x:Name="ShowRemainingCheckBox"
-                              Content="Show remaining instead of used"
-                              Margin="0,4,0,2"
-                              Click="OnShowRemainingClick" />
-                    <TextBlock Text="The tray icon and floating widget show the remaining budget while the popover headline shows the spent amount."
-                               FontSize="11.5"
-                               Opacity="0.65"
-                               TextWrapping="Wrap"
-                               Margin="0,0,0,10" />
-
-                    <CheckBox x:Name="FloatingWidgetCheckBox"
-                              Content="Show Progress Bar Widget (Floating or Taskbar-Docked)"
-                              Margin="0,2,0,4"
-                              Click="OnFloatingWidgetClick" />
-
-                    <CheckBox x:Name="DockToTaskbarCheckBox"
-                              Content="Dock Widget directly on the Windows Taskbar"
-                              Margin="22,0,0,6"
-                              Visibility="Collapsed"
-                              Click="OnDockToTaskbarClick" />
-
-                    <DockPanel x:Name="DockedLayoutRow"
-                               Margin="42,0,0,6"
-                               Visibility="Collapsed">
-                        <TextBlock DockPanel.Dock="Left"
-                                   Text="Taskbar Multi-Metric Layout"
-                                   VerticalAlignment="Center" />
-                        <ComboBox x:Name="DockedLayoutCombo"
-                                  DockPanel.Dock="Right"
-                                  Width="180"
-                                  SelectionChanged="OnDockedOptionsChanged" />
-                    </DockPanel>
-
-                    <DockPanel x:Name="DockedStyleRow"
-                               Margin="42,0,0,6"
-                               Visibility="Collapsed">
-                        <TextBlock DockPanel.Dock="Left"
-                                   Text="Taskbar Visual Style"
-                                   VerticalAlignment="Center" />
-                        <ComboBox x:Name="DockedStyleCombo"
-                                  DockPanel.Dock="Right"
-                                  Width="180"
-                                  SelectionChanged="OnDockedOptionsChanged" />
-                    </DockPanel>
-
-                    <DockPanel x:Name="DockedLockRow"
-                               Margin="42,0,0,8"
-                               Visibility="Collapsed">
-                        <CheckBox x:Name="TaskbarLockedCheckBox"
-                                  DockPanel.Dock="Left"
-                                  Content="Lock position on taskbar"
-                                  VerticalAlignment="Center"
-                                  Click="OnTaskbarLockedClick" />
-                        <Button x:Name="ResetTaskbarPositionButton"
-                                DockPanel.Dock="Right"
-                                Content="Auto-Position"
-                                Padding="10,3"
-                                Click="OnResetTaskbarPositionClick" />
-                    </DockPanel>
-
-                    <CheckBox x:Name="FloatingWidgetTopmostCheckBox"
-                              Content="Keep Floating Widget always on top of other windows"
-                              Margin="22,0,0,8"
-                              Visibility="Collapsed"
-                              Click="OnFloatingWidgetTopmostClick" />
-
-                    <DockPanel x:Name="FloatingWidgetOpacityRow"
-                               Margin="22,0,0,8"
-                               Visibility="Collapsed">
-                        <TextBlock DockPanel.Dock="Left"
-                                   Text="Widget Opacity"
-                                   VerticalAlignment="Center" />
-                        <StackPanel DockPanel.Dock="Right"
-                                    Orientation="Horizontal"
-                                    VerticalAlignment="Center">
-                            <Slider x:Name="FloatingWidgetOpacitySlider"
-                                    Minimum="0"
-                                    Maximum="100"
-                                    Width="136"
-                                    VerticalAlignment="Center"
-                                    IsMoveToPointEnabled="True"
-                                    ValueChanged="OnFloatingWidgetOpacityChanged" />
-                            <TextBlock x:Name="FloatingWidgetOpacityText"
-                                       Text="80%"
-                                       Width="38"
-                                       TextAlignment="Right"
-                                       FontSize="12"
-                                       Opacity="0.8"
-                                       VerticalAlignment="Center" />
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Left" Text="Auto-refresh interval" VerticalAlignment="Center" />
+                                <ComboBox x:Name="RefreshIntervalCombo"
+                                          DockPanel.Dock="Right"
+                                          Width="160"
+                                          SelectionChanged="OnRefreshIntervalChanged" />
+                            </DockPanel>
                         </StackPanel>
-                    </DockPanel>
+                    </Border>
 
-                    <StackPanel x:Name="FloatingWidgetMetricsPanel"
-                                Margin="22,0,0,10"
-                                Visibility="Collapsed">
-                        <TextBlock Text="Widget Metrics" FontSize="12" Opacity="0.8" Margin="0,0,0,4" />
-                        <WrapPanel>
-                            <CheckBox x:Name="FloatMetricLiteLLM" Content="LiteLLM" Margin="0,0,12,4" Click="OnFloatingMetricsChanged" />
-                            <CheckBox x:Name="FloatMetricGemini5h" Content="Gemini 5h" Margin="0,0,12,4" Click="OnFloatingMetricsChanged" />
-                            <CheckBox x:Name="FloatMetricGeminiWeekly" Content="Gemini Weekly" Margin="0,0,12,4" Click="OnFloatingMetricsChanged" />
-                            <CheckBox x:Name="FloatMetric3p5h" Content="Claude/GPT 5h" Margin="0,0,12,4" Click="OnFloatingMetricsChanged" />
-                            <CheckBox x:Name="FloatMetric3pWeekly" Content="Claude/GPT Weekly" Margin="0,0,12,4" Click="OnFloatingMetricsChanged" />
-                        </WrapPanel>
-                    </StackPanel>
+                    <!-- Card 2: Advanced / Developer Mode (hidden until unlocked in DEBUG) -->
+                    <Border x:Name="AdvancedSectionBorder"
+                            Style="{StaticResource CardBorderStyle}"
+                            Visibility="Collapsed"
+                            Margin="0,0,0,12">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Left" Margin="0,0,12,0">
+                                <TextBlock Text="Developer Mode" FontWeight="SemiBold" FontSize="13.5" />
+                                <TextBlock Text="Synthetic test data simulator, API request log, and reset controls."
+                                           Style="{StaticResource HelperTextStyle}"
+                                           Margin="0,2,0,0" />
+                            </StackPanel>
+                            <Button DockPanel.Dock="Right"
+                                    Content="Open..."
+                                    VerticalAlignment="Center"
+                                    Padding="12,5"
+                                    Click="OnOpenDevModeClick" />
+                        </DockPanel>
+                    </Border>
 
-                    <CheckBox x:Name="HideTrayIconsCheckBox"
-                              Content="Hide System Tray Icons (use progress bar widget only)"
-                              Margin="0,2,0,2"
-                              Click="OnHideTrayIconsClick" />
-                    <TextBlock Text="Automatically enables the widget while tray icons are hidden, and restores tray icons if you hide the widget."
-                               FontSize="11.5"
-                               Opacity="0.65"
-                               TextWrapping="Wrap"
-                               Margin="22,0,0,0" />
+                    <!-- Card 3: Reset App -->
+                    <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Left" Margin="0,0,12,0">
+                                <TextBlock Text="Reset App" FontWeight="SemiBold" FontSize="13.5" />
+                                <TextBlock Text="Erases saved settings, cached data, and the stored API key, then relaunches."
+                                           Style="{StaticResource HelperTextStyle}"
+                                           Margin="0,2,0,0" />
+                            </StackPanel>
+                            <Button DockPanel.Dock="Right"
+                                    Content="Reset Everything"
+                                    VerticalAlignment="Center"
+                                    Padding="12,5"
+                                    Click="OnResetAppClick" />
+                        </DockPanel>
+                    </Border>
                 </StackPanel>
-            </Border>
-
-            <!-- Advanced / Developer Mode Section (hidden until unlocked) -->
-            <Border x:Name="AdvancedSectionBorder"
-                    Style="{StaticResource CardBorderStyle}"
-                    Visibility="Collapsed"
-                    Margin="0,0,0,12">
-                <DockPanel>
-                    <StackPanel DockPanel.Dock="Left">
-                        <TextBlock Text="Advanced" FontWeight="SemiBold" FontSize="13.5" />
-                        <TextBlock Text="Synthetic test data simulator, API request log, and reset controls."
-                                   FontSize="11.5"
-                                   Opacity="0.7" />
-                    </StackPanel>
-                    <Button DockPanel.Dock="Right"
-                            Content="Developer Mode..."
-                            VerticalAlignment="Center"
-                            Padding="10,5"
-                            Click="OnOpenDevModeClick" />
-                </DockPanel>
-            </Border>
-
-            <!-- Reset Section -->
-            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
-                <DockPanel>
-                    <StackPanel DockPanel.Dock="Left">
-                        <TextBlock Text="Reset App" FontWeight="SemiBold" FontSize="13.5" />
-                        <TextBlock Text="Erases saved settings, cached data, and the stored API key, then relaunches."
-                                   FontSize="11.5"
-                                   Opacity="0.7"
-                                   TextWrapping="Wrap"
-                                   MaxWidth="320" />
-                    </StackPanel>
-                    <Button DockPanel.Dock="Right"
-                            Content="Reset Everything"
-                            VerticalAlignment="Center"
-                            Padding="10,5"
-                            Click="OnResetAppClick" />
-                </DockPanel>
-            </Border>
-
-            <!-- Version Footer (tap 7x in DEBUG to toggle Dev Mode) -->
-            <TextBlock x:Name="VersionFooterText"
-                       HorizontalAlignment="Center"
-                       FontSize="11"
-                       Opacity="0.55"
-                       Margin="0,4,0,8"
-                       Cursor="Hand"
-                       MouseLeftButtonUp="OnVersionFooterClick" />
-        </StackPanel>
-    </ScrollViewer>
+            </Grid>
+        </ScrollViewer>
+    </Grid>
 </Window>

@@ -19,6 +19,7 @@ namespace LLMBudgetTracker.App.Services;
 public sealed class TrayController : IDisposable
 {
     private const int HoverLeaveThresholdPx = 5;
+    private const string AppSlotKey = "app";
 
     private sealed class TraySlot : IDisposable
     {
@@ -69,8 +70,11 @@ public sealed class TrayController : IDisposable
     private readonly WindowsNotificationService _notificationService;
 
     private readonly Forms.ContextMenuStrip _contextMenu;
+    private readonly Forms.ToolStripMenuItem _providerTrayIconsMenuItem;
     private readonly Forms.ToolStripMenuItem _floatingWidgetMenuItem;
     private readonly Forms.ToolStripMenuItem _dockWidgetMenuItem;
+    private readonly Icon _appIcon;
+    private readonly TraySlot _appSlot;
     private readonly Dictionary<string, TraySlot> _slots = new(StringComparer.Ordinal);
     private readonly DispatcherTimer _tooltipHoverTimer;
     private readonly DispatcherTimer _tooltipLeaveTimer;
@@ -109,6 +113,17 @@ public sealed class TrayController : IDisposable
         _contextMenu.Opening += (_, _) => RunOnUi(HideTrayTooltip);
         _contextMenu.Items.Add("Open Overview", null, (_, _) => RunOnUi(() => TogglePopover()));
         _contextMenu.Items.Add("Open Dashboard", null, (_, _) => RunOnUi(() => ShowDashboard()));
+        _providerTrayIconsMenuItem = new Forms.ToolStripMenuItem("Show Provider Tray Icons")
+        {
+            CheckOnClick = true,
+            Checked = _viewModel.ShowProviderTrayIcons
+        };
+        _providerTrayIconsMenuItem.Click += (_, _) =>
+        {
+            RunOnUi(() => _viewModel.ShowProviderTrayIcons = _providerTrayIconsMenuItem.Checked);
+        };
+        _contextMenu.Items.Add(_providerTrayIconsMenuItem);
+
         _floatingWidgetMenuItem = new Forms.ToolStripMenuItem("Show Progress Bar Widget")
         {
             CheckOnClick = true,
@@ -142,9 +157,15 @@ public sealed class TrayController : IDisposable
         _tooltipLeaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(90) };
         _tooltipLeaveTimer.Tick += OnTooltipLeaveTimerTick;
 
-        _notificationService.AttachIconProvider(() =>
-            _slots.Values.FirstOrDefault(s => s.Provider == ProviderKind.Antigravity)?.NotifyIcon
-            ?? _slots.Values.FirstOrDefault()?.NotifyIcon);
+        _appIcon = LoadAppTrayIcon();
+        _appSlot = new TraySlot(AppSlotKey, ProviderKind.LiteLLM, _contextMenu)
+        {
+            CurrentIcon = _appIcon
+        };
+        _appSlot.NotifyIcon.Icon = _appIcon;
+        AttachAppSlotHandlers(_appSlot);
+
+        _notificationService.AttachIconProvider(() => _appSlot.NotifyIcon);
 
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
         _antigravityViewModel.PropertyChanged += OnAntigravityPropertyChanged;
@@ -153,6 +174,70 @@ public sealed class TrayController : IDisposable
 
         UpdateTrayVisuals();
         SyncFloatingWidget();
+    }
+
+    private static Icon LoadAppTrayIcon()
+    {
+        try
+        {
+            var streamInfo = System.Windows.Application.GetResourceStream(new Uri("pack://application:,,,/Assets/AppIcon.ico"));
+            if (streamInfo?.Stream is not null)
+            {
+                using var stream = streamInfo.Stream;
+                return new Icon(stream);
+            }
+        }
+        catch
+        {
+            // Fall through to executable icon / generic application icon.
+        }
+
+        try
+        {
+            var exePath = Environment.ProcessPath;
+            if (!string.IsNullOrEmpty(exePath))
+            {
+                var exeIcon = Icon.ExtractAssociatedIcon(exePath);
+                if (exeIcon is not null)
+                {
+                    return exeIcon;
+                }
+            }
+        }
+        catch
+        {
+            // Fall through to generic application icon.
+        }
+
+        return (Icon)SystemIcons.Application.Clone();
+    }
+
+    private void AttachAppSlotHandlers(TraySlot slot)
+    {
+        slot.NotifyIcon.MouseDown += (_, _) => RunOnUi(HideTrayTooltip);
+        slot.NotifyIcon.MouseClick += (_, e) =>
+        {
+            RunOnUi(HideTrayTooltip);
+            if (e.Button == Forms.MouseButtons.Left)
+            {
+                RunOnUi(() =>
+                {
+                    if (!_viewModel.IsLiteLLMActive && !_antigravityViewModel.IsActive)
+                    {
+                        ShowSettings();
+                    }
+                    else
+                    {
+                        TogglePopover(targetProvider: null);
+                    }
+                });
+            }
+        };
+        slot.NotifyIcon.MouseMove += (_, _) =>
+        {
+            var cursorPos = Forms.Control.MousePosition;
+            RunOnUi(() => HandleSlotHover(AppSlotKey, cursorPos));
+        };
     }
 
     private void AttachSlotHandlers(TraySlot slot)
@@ -250,10 +335,19 @@ public sealed class TrayController : IDisposable
 
     private void ShowTrayTooltip()
     {
-        var slot = (_hoveredSlotKey is not null && _slots.TryGetValue(_hoveredSlotKey, out var found))
-            ? found
-            : _slots.Values.FirstOrDefault();
-        if (slot is null) return;
+        TraySlot? slot;
+        if (string.Equals(_hoveredSlotKey, AppSlotKey, StringComparison.Ordinal))
+        {
+            slot = _appSlot;
+        }
+        else if (_hoveredSlotKey is not null && _slots.TryGetValue(_hoveredSlotKey, out var found))
+        {
+            slot = found;
+        }
+        else
+        {
+            slot = _appSlot;
+        }
 
         _trayTooltipWindow ??= new TrayTooltipWindow();
         _trayTooltipWindow.UpdateContent(slot.TooltipTitle, slot.TooltipBody);
@@ -288,9 +382,16 @@ public sealed class TrayController : IDisposable
             nameof(BudgetViewModel.AppState) or
             nameof(BudgetViewModel.ShowRemaining) or
             nameof(BudgetViewModel.LiteLLMEnabled) or
-            nameof(BudgetViewModel.HideSystemTrayIcons))
+            nameof(BudgetViewModel.IsLiteLLMActive) or
+            nameof(BudgetViewModel.EndpointUrl) or
+            nameof(BudgetViewModel.HideSystemTrayIcons) or
+            nameof(BudgetViewModel.ShowProviderTrayIcons))
         {
-            RunOnUi(UpdateTrayVisuals);
+            RunOnUi(() =>
+            {
+                _providerTrayIconsMenuItem.Checked = _viewModel.ShowProviderTrayIcons;
+                UpdateTrayVisuals();
+            });
         }
 
         if (e.PropertyName is
@@ -327,6 +428,8 @@ public sealed class TrayController : IDisposable
     {
         if (e.PropertyName is
             nameof(AntigravityViewModel.IsEnabled) or
+            nameof(AntigravityViewModel.IsActive) or
+            nameof(AntigravityViewModel.ResolvedCliPath) or
             nameof(AntigravityViewModel.Snapshot) or
             nameof(AntigravityViewModel.PacingByBucket) or
             nameof(AntigravityViewModel.AppState) or
@@ -361,15 +464,15 @@ public sealed class TrayController : IDisposable
     private IReadOnlyList<DesiredSlot> ComputeDesiredSlots()
     {
         var list = new List<DesiredSlot>();
-        var liteEnabled = _viewModel.LiteLLMEnabled;
-        var agEnabled = _antigravityViewModel.IsEnabled;
+        var liteActive = _viewModel.IsLiteLLMActive;
+        var agActive = _antigravityViewModel.IsActive;
 
-        // Show subtle corner glyphs whenever more than one tray icon is active,
+        // Show subtle corner glyphs whenever more than one provider tray icon is active,
         // or when Antigravity is explicitly pinned / split per metric.
-        var multiIcon = (liteEnabled && agEnabled) ||
-                        (agEnabled && _antigravityViewModel.TrayMode == AntigravityTrayMode.SeparateIconPerMetric && _antigravityViewModel.ExtraTrayBuckets.Count > 1);
+        var multiIcon = (liteActive && agActive) ||
+                        (agActive && _antigravityViewModel.TrayMode == AntigravityTrayMode.SeparateIconPerMetric && _antigravityViewModel.ExtraTrayBuckets.Count > 1);
 
-        if (liteEnabled)
+        if (liteActive)
         {
             list.Add(new DesiredSlot(
                 SlotKey: "litellm",
@@ -380,7 +483,7 @@ public sealed class TrayController : IDisposable
                 TooltipBody: _viewModel.MenuBarTooltipBody));
         }
 
-        if (agEnabled)
+        if (agActive)
         {
             var agSlots = _antigravityViewModel.GetTraySlots(
                 showRemaining: _viewModel.ShowRemaining,
@@ -398,33 +501,48 @@ public sealed class TrayController : IDisposable
             }
         }
 
-        if (list.Count == 0)
+        return list;
+    }
+
+    private void UpdateAppSlotTooltip()
+    {
+        _appSlot.TooltipTitle = BudgetViewModel.AppTitle;
+
+        var sections = new List<string>();
+        if (_viewModel.IsLiteLLMActive)
         {
-            list.Add(new DesiredSlot(
-                SlotKey: "fallback",
-                Provider: ProviderKind.LiteLLM,
-                BadgeText: "",
-                DisplayState: new TrayDisplayState("--", 0.0, PacingStatus.Unknown, IsError: false, HasProgress: false),
-                TooltipTitle: BudgetViewModel.AppTitle,
-                TooltipBody: "No providers enabled.\nOpen Settings to enable LiteLLM or Antigravity."));
+            sections.Add($"LiteLLM\n{_viewModel.MenuBarTooltipBody}");
         }
 
-        return list;
+        if (_antigravityViewModel.IsActive)
+        {
+            sections.Add($"Antigravity / Gemini\n{_antigravityViewModel.BuildTooltipBody(null, _viewModel.ShowRemaining)}");
+        }
+
+        _appSlot.TooltipBody = sections.Count > 0
+            ? string.Join("\n\n", sections)
+            : "No providers configured yet.\nClick to open Settings and connect LiteLLM or Antigravity.";
     }
 
     private void UpdateTrayVisuals()
     {
-        // Hide all system tray icons when user opted into widget-only mode (and widget is active).
-        if (_viewModel.HideSystemTrayIcons && _viewModel.FloatingWidgetEnabled)
+        UpdateAppSlotTooltip();
+
+        // Hide provider metric tray icons when opted out; the permanent App Tray Icon always stays visible.
+        if (_viewModel.HideSystemTrayIcons)
         {
-            HideTrayTooltip();
             foreach (var slot in _slots.Values)
             {
                 slot.Dispose();
             }
 
             _slots.Clear();
-            _hoveredSlotKey = null;
+            if (!string.Equals(_hoveredSlotKey, AppSlotKey, StringComparison.Ordinal))
+            {
+                _hoveredSlotKey = null;
+                HideTrayTooltip();
+            }
+
             return;
         }
 
@@ -499,6 +617,14 @@ public sealed class TrayController : IDisposable
         {
             _viewModel.ActiveProviderTab = targetProvider.Value;
         }
+        else if (_viewModel.ActiveProviderTab == ProviderKind.LiteLLM && !_viewModel.IsLiteLLMActive && _antigravityViewModel.IsActive)
+        {
+            _viewModel.ActiveProviderTab = ProviderKind.Antigravity;
+        }
+        else if (_viewModel.ActiveProviderTab == ProviderKind.Antigravity && !_antigravityViewModel.IsActive && _viewModel.IsLiteLLMActive)
+        {
+            _viewModel.ActiveProviderTab = ProviderKind.LiteLLM;
+        }
 
         if (_popoverWindow is null)
         {
@@ -536,6 +662,14 @@ public sealed class TrayController : IDisposable
         if (targetProvider is not null)
         {
             _viewModel.ActiveProviderTab = targetProvider.Value;
+        }
+        else if (_viewModel.ActiveProviderTab == ProviderKind.LiteLLM && !_viewModel.IsLiteLLMActive && _antigravityViewModel.IsActive)
+        {
+            _viewModel.ActiveProviderTab = ProviderKind.Antigravity;
+        }
+        else if (_viewModel.ActiveProviderTab == ProviderKind.Antigravity && !_antigravityViewModel.IsActive && _viewModel.IsLiteLLMActive)
+        {
+            _viewModel.ActiveProviderTab = ProviderKind.LiteLLM;
         }
 
         if (_dashboardWindow is null || !_dashboardWindow.IsLoaded)
@@ -652,6 +786,7 @@ public sealed class TrayController : IDisposable
             slot.Dispose();
         }
         _slots.Clear();
+        _appSlot.Dispose();
         _contextMenu.Dispose();
     }
 }

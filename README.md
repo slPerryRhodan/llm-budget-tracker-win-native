@@ -1,6 +1,6 @@
 # LLM Budget Tracker for Windows
 
-A native Windows (.NET 9 / WPF) port of [LLM Budget Tracker](https://github.com/ilja82/llm-budget-tracker) that sits in your Windows system tray and monitors both **LiteLLM proxy budgets** and **Google Antigravity / Gemini quota limits** (5-hour & weekly windows, model groups, and pacing).
+A native Windows (.NET 11 / WPF) port of [LLM Budget Tracker](https://github.com/ilja82/llm-budget-tracker) that sits in your Windows system tray and monitors both **LiteLLM proxy budgets** and **Google Antigravity / Gemini quota limits** (5-hour & weekly windows, model groups, and pacing).
 
 ## Features
 
@@ -20,7 +20,7 @@ A native Windows (.NET 9 / WPF) port of [LLM Budget Tracker](https://github.com/
 
 ## Build & Run
 
-Requires the **.NET 9 SDK**.
+Requires the **.NET 11 SDK**.
 
 ```powershell
 # Run all unit tests

@@ -158,6 +158,54 @@ public sealed class AntigravityViewModelAndNotificationsTests
     }
 
     [Fact]
+    public void AntigravityViewModel_IsActiveGatesTrayAndWidgetOnCliOrDevMode()
+    {
+        var now = new DateTimeOffset(2026, 4, 17, 12, 0, 0, TimeSpan.Zero);
+        var settings = new InMemorySettingsStore();
+        var encrypted = new InMemoryEncryptedStore();
+        var devMode = new DevModeSettings(settings);
+        var logger = new RequestLogger(encrypted, () => now);
+        var cli = new FakeAntigravityCliClient { DetectedPath = null };
+
+        var vm = new AntigravityViewModel(settings, encrypted, cli, devMode, logger, notifications: null, () => now);
+        Assert.False(vm.IsConfigured);
+        Assert.False(vm.IsEnabled);
+        Assert.False(vm.IsActive);
+
+        // Even when manually enabled, missing CLI means inactive and no tray/widget outputs.
+        vm.IsEnabled = true;
+        Assert.False(vm.IsConfigured);
+        Assert.False(vm.IsActive);
+        Assert.Empty(vm.GetTraySlots(showRemaining: true, includeBadge: true));
+        Assert.Empty(vm.GetFloatingWidgetRows(new HashSet<string>([FloatingMetricKeys.Gemini5h]), showRemaining: true));
+
+        // Detecting the CLI activates it immediately.
+        cli.DetectedPath = @"C:\Tools\agy.exe";
+        vm.RefreshCliDetection();
+        Assert.True(vm.IsConfigured);
+        Assert.True(vm.IsActive);
+        Assert.Single(vm.GetTraySlots(showRemaining: true, includeBadge: true));
+        Assert.Single(vm.GetFloatingWidgetRows(new HashSet<string>([FloatingMetricKeys.Gemini5h]), showRemaining: true));
+
+        // Disabling deactivates even when CLI is detected.
+        vm.IsEnabled = false;
+        Assert.True(vm.IsConfigured);
+        Assert.False(vm.IsActive);
+        Assert.Empty(vm.GetTraySlots(showRemaining: true, includeBadge: true));
+        Assert.Empty(vm.GetFloatingWidgetRows(new HashSet<string>([FloatingMetricKeys.Gemini5h]), showRemaining: true));
+
+        // Dev Mode counts as configured when enabled.
+        cli.DetectedPath = null;
+        vm.RefreshCliDetection();
+        vm.IsEnabled = true;
+        Assert.False(vm.IsActive);
+        devMode.IsEnabled = true;
+        Assert.True(vm.IsConfigured);
+        Assert.True(vm.IsActive);
+        Assert.Single(vm.GetTraySlots(showRemaining: true, includeBadge: true));
+    }
+
+    [Fact]
     public void BudgetViewModel_DefaultsTo15MinuteRefreshAndMultiProviderFlags()
     {
         var settings = new InMemorySettingsStore();

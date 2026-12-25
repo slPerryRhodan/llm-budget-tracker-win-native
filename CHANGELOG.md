@@ -4,6 +4,32 @@ All notable changes to **LLM Budget Tracker (Windows)** are documented in this f
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.1] - 2026-12-25
+
+### Added
+
+* **Dedicated Always-On App Tray Icon**
+  * Added a permanent **LLM Budget Tracker** system tray icon (`Assets\AppIcon.ico`) that always stays visible while the app is running, independent of whether provider metric tray icons or the progress bar widget are shown.
+  * Left-clicking the App Tray Icon toggles the Overview popover (automatically selecting an active provider tab) or opens **Settings** directly if no provider is configured yet; hovering shows a combined summary of active providers; right-clicking opens the full app context menu (including a new **Show Provider Tray Icons** toggle).
+  * Anchored Windows toast notifications permanently to the App Tray Icon.
+* **Active-Provider Gating Across Settings, Tray & Widget**
+  * Added `BudgetViewModel.IsLiteLLMConfigured` / `IsLiteLLMActive` and `AntigravityViewModel.IsConfigured` / `IsActive` (with live `DevMode` and credential/CLI change reactivity).
+  * Provider-specific settings, provider metric tray icons, widget rows, combined tooltips, and the widget's right-click **Visible Metrics** menu now only appear for providers that are both **enabled and configured** (or simulated in Developer Mode).
+* **Unit Tests**
+  * Added active-provider gating tests for LiteLLM and Antigravity and updated tray/widget independence tests (110/110 unit tests passing).
+
+### Changed
+
+* **Redesigned Settings Window (Windows 11 Fluent Sidebar Navigation)**
+  * Rebuilt `SettingsWindow` (`720×620`) with a left navigation sidebar splitting settings into four focused pages: **Providers**, **Appearance & Tray**, **Taskbar & Widget**, and **General**.
+  * Unified the **LiteLLM Proxy** and **Antigravity / Gemini** provider cards with live status pills, collapsible bodies when disabled, collapsible credentials/CLI sections once configured, and provider-scoped features (**Daily Activity charts** under LiteLLM; **Windows Toast alerts** under Antigravity).
+  * Consolidated shared visual formatting (**Indicator Style**, **Line Position**, **Show remaining instead of used**, and LiteLLM-only **Value Format**) plus **System Tray Icons** (including Antigravity tray mode/icons when active) under **Appearance & Tray**.
+  * Replaced the nested **Dock to Taskbar** checkbox with a **Floating Window** / **Docked on Taskbar** segmented selector under **Taskbar & Widget**, and hid the **Visible Metrics** card/submenu whenever fewer than two active metrics exist.
+  * Replaced the negative **Hide System Tray Icons** toggle with a positive **Show provider metric icons in system tray** toggle (`BudgetViewModel.ShowProviderTrayIcons`, preserving existing `ui.hideSystemTrayIcons` persistence), and removed the forced coupling between provider tray icons and the progress bar widget.
+  * Added a smart default landing tab (opens **Providers** when no provider is configured; otherwise remembers the last selected tab in the session) and inline **Configure Providers →** banners on display pages when no provider is active.
+* **Upgraded to .NET 11**
+  * Upgraded all projects (`LLMBudgetTracker.Core`, `LLMBudgetTracker.App`, `LLMBudgetTracker.Tests`) from `net9.0` / `net9.0-windows` to `net11.0` / `net11.0-windows`, updated GitHub Actions CI & Release workflows to `dotnet-version: "11.0.x"`, and resolved `.NET 11` WPF/WinForms compatibility (`CS0104` / `WFO2000`).
+
 ## [0.2.0] - 2026-12-21
 
 ### Added

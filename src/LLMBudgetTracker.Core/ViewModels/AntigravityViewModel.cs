@@ -83,8 +83,23 @@ public sealed class AntigravityViewModel : ObservableObject
             _history = AntigravitySnapshotCache.Load(_encryptedStore);
         }
 
+        _devMode.PropertyChanged += OnDevModePropertyChanged;
         _appState = _isEnabled ? AppLoadState.Loading : AppLoadState.NotConfigured;
     }
+
+    private void OnDevModePropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(DevModeSettings.IsEnabled))
+        {
+            OnPropertyChanged(nameof(IsConfigured));
+            OnPropertyChanged(nameof(IsActive));
+            NotifyVisualProperties();
+        }
+    }
+
+    public bool IsConfigured => _devMode.IsEnabled || !string.IsNullOrWhiteSpace(_resolvedCliPath);
+
+    public bool IsActive => _isEnabled && IsConfigured;
 
     public bool IsEnabled
     {
@@ -98,6 +113,7 @@ public sealed class AntigravityViewModel : ObservableObject
                 {
                     AppState = AppLoadState.NotConfigured;
                 }
+                OnPropertyChanged(nameof(IsActive));
                 NotifyVisualProperties();
             }
         }
@@ -117,10 +133,20 @@ public sealed class AntigravityViewModel : ObservableObject
         }
     }
 
+    public void RefreshCliDetection() =>
+        ResolvedCliPath = _cli.DetectCliPath(string.IsNullOrWhiteSpace(_cliPath) ? null : _cliPath);
+
     public string? ResolvedCliPath
     {
         get => _resolvedCliPath;
-        private set => SetProperty(ref _resolvedCliPath, value);
+        private set
+        {
+            if (SetProperty(ref _resolvedCliPath, value))
+            {
+                OnPropertyChanged(nameof(IsConfigured));
+                OnPropertyChanged(nameof(IsActive));
+            }
+        }
     }
 
     public AntigravityTrayMode TrayMode
@@ -435,7 +461,7 @@ public sealed class AntigravityViewModel : ObservableObject
 
     public IReadOnlyList<AntigravityTraySlotState> GetTraySlots(bool showRemaining, bool includeBadge)
     {
-        if (!IsEnabled) return [];
+        if (!IsActive) return [];
 
         if (TrayMode == AntigravityTrayMode.SeparateIconPerMetric)
         {
@@ -480,7 +506,7 @@ public sealed class AntigravityViewModel : ObservableObject
         IReadOnlySet<string> enabledMetricKeys,
         bool showRemaining)
     {
-        if (!IsEnabled) return [];
+        if (!IsActive) return [];
 
         var rows = new List<FloatingWidgetRow>();
         foreach (var key in FloatingMetricKeys.AllOrdered)

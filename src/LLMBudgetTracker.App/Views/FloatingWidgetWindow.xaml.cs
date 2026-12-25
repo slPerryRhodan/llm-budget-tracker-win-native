@@ -12,6 +12,8 @@ using LLMBudgetTracker.Core.Services;
 using LLMBudgetTracker.Core.ViewModels;
 using Microsoft.Win32;
 using Forms = System.Windows.Forms;
+using ContextMenu = System.Windows.Controls.ContextMenu;
+using MenuItem = System.Windows.Controls.MenuItem;
 using MediaColor = System.Windows.Media.Color;
 using WpfPoint = System.Windows.Point;
 
@@ -107,10 +109,14 @@ public partial class FloatingWidgetWindow : Window
     private void OnAnyProviderPropertyChanged(object? sender, PropertyChangedEventArgs e) =>
         Dispatcher.BeginInvoke(() =>
         {
+            var layoutChanged = e.PropertyName is
+                nameof(AntigravityViewModel.IsEnabled) or
+                nameof(AntigravityViewModel.IsActive) or
+                nameof(AntigravityViewModel.ResolvedCliPath);
             UpdateVisuals();
             if (IsDocked)
             {
-                _dockController.ReconcileNow(forceLayout: false);
+                _dockController.ReconcileNow(forceLayout: layoutChanged);
             }
         });
 
@@ -139,7 +145,10 @@ public partial class FloatingWidgetWindow : Window
             if (e.PropertyName is
                 nameof(BudgetViewModel.TaskbarWidgetLayout) or
                 nameof(BudgetViewModel.FloatingWidgetMetrics) or
-                nameof(BudgetViewModel.IconStyle))
+                nameof(BudgetViewModel.IconStyle) or
+                nameof(BudgetViewModel.LiteLLMEnabled) or
+                nameof(BudgetViewModel.IsLiteLLMActive) or
+                nameof(BudgetViewModel.EndpointUrl))
             {
                 UpdateVisuals();
                 if (IsDocked)
@@ -344,7 +353,7 @@ public partial class FloatingWidgetWindow : Window
 
         if (rows.Count == 0)
         {
-            if (_antigravityViewModel.IsEnabled)
+            if (_antigravityViewModel.IsActive)
             {
                 var agSlot = _antigravityViewModel.GetTraySlots(_viewModel.ShowRemaining, includeBadge: false).FirstOrDefault();
                 if (agSlot is not null)
@@ -360,7 +369,7 @@ public partial class FloatingWidgetWindow : Window
                         ProviderKind.Antigravity));
                 }
             }
-            else
+            else if (_viewModel.IsLiteLLMActive)
             {
                 var tray = _viewModel.TrayDisplayState;
                 rows.Add(new FloatingWidgetRow(
@@ -372,6 +381,18 @@ public partial class FloatingWidgetWindow : Window
                     tray.IsError,
                     tray.HasProgress,
                     ProviderKind.LiteLLM));
+            }
+            else
+            {
+                rows.Add(new FloatingWidgetRow(
+                    MetricKey: "setup",
+                    ShortLabel: "Setup",
+                    DisplayText: "Configure",
+                    Progress: 0.0,
+                    PacingStatus: PacingStatus.Unknown,
+                    IsError: false,
+                    HasProgress: false,
+                    Provider: ProviderKind.LiteLLM));
             }
         }
 
@@ -496,18 +517,20 @@ public partial class FloatingWidgetWindow : Window
     private void UpdateCombinedTooltip()
     {
         var sections = new List<string>();
-        if (_viewModel.LiteLLMEnabled)
+        if (_viewModel.IsLiteLLMActive)
         {
             sections.Add($"LiteLLM\n{_viewModel.MenuBarTooltipBody}");
         }
 
-        if (_antigravityViewModel.IsEnabled)
+        if (_antigravityViewModel.IsActive)
         {
             sections.Add($"Antigravity / Gemini\n{_antigravityViewModel.BuildTooltipBody(null, _viewModel.ShowRemaining)}");
         }
 
         TooltipTitleText.Text = BudgetViewModel.AppTitle;
-        TooltipBodyText.Text = sections.Count > 0 ? string.Join("\n\n", sections) : _viewModel.MenuBarTooltipBody;
+        TooltipBodyText.Text = sections.Count > 0
+            ? string.Join("\n\n", sections)
+            : "No providers configured yet.\nRight-click or open Settings to connect LiteLLM or Antigravity.";
     }
 
     private Rect GetScreenDipRect() =>
@@ -882,8 +905,8 @@ public partial class FloatingWidgetWindow : Window
         var metricsSubmenu = new MenuItem { Header = "Visible Metrics" };
         foreach (var key in FloatingMetricKeys.AllOrdered)
         {
-            if (key == FloatingMetricKeys.LiteLLM && !_viewModel.LiteLLMEnabled) continue;
-            if (key != FloatingMetricKeys.LiteLLM && !_antigravityViewModel.IsEnabled) continue;
+            if (key == FloatingMetricKeys.LiteLLM && !_viewModel.IsLiteLLMActive) continue;
+            if (key != FloatingMetricKeys.LiteLLM && !_antigravityViewModel.IsActive) continue;
 
             var metricKey = key;
             var mi = new MenuItem
@@ -905,7 +928,7 @@ public partial class FloatingWidgetWindow : Window
             metricsSubmenu.Items.Add(mi);
         }
 
-        if (metricsSubmenu.Items.Count > 0)
+        if (metricsSubmenu.Items.Count > 1)
         {
             menu.Items.Add(metricsSubmenu);
         }
@@ -960,14 +983,14 @@ public partial class FloatingWidgetWindow : Window
 
         menu.Items.Add(new Separator());
 
-        var hideTrayItem = new MenuItem
+        var showTrayItem = new MenuItem
         {
-            Header = "Hide System Tray Icons",
+            Header = "Show Provider Tray Icons",
             IsCheckable = true,
-            IsChecked = _viewModel.HideSystemTrayIcons
+            IsChecked = _viewModel.ShowProviderTrayIcons
         };
-        hideTrayItem.Click += (_, _) => _viewModel.HideSystemTrayIcons = hideTrayItem.IsChecked;
-        menu.Items.Add(hideTrayItem);
+        showTrayItem.Click += (_, _) => _viewModel.ShowProviderTrayIcons = showTrayItem.IsChecked;
+        menu.Items.Add(showTrayItem);
 
         if (!IsDocked)
         {

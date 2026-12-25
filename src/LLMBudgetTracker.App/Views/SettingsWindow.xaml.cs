@@ -15,6 +15,7 @@ namespace LLMBudgetTracker.App.Views;
 public partial class SettingsWindow : Window
 {
     private static readonly int[] RefreshOptions = [1, 5, 10, 15, 30, 60];
+    private static int _lastSelectedPageIndex = -1;
 
     private readonly BudgetViewModel _viewModel;
     private readonly AntigravityViewModel _antigravityViewModel;
@@ -59,10 +60,55 @@ public partial class SettingsWindow : Window
 
         PopulateOptions();
         LoadCurrentState();
+        SelectInitialPage();
 
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
-        Closed += (_, _) => _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+        _antigravityViewModel.PropertyChanged += OnAntigravityPropertyChanged;
+        _viewModel.DevMode.PropertyChanged += OnDevModePropertyChanged;
+        Closed += (_, _) =>
+        {
+            _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+            _antigravityViewModel.PropertyChanged -= OnAntigravityPropertyChanged;
+            _viewModel.DevMode.PropertyChanged -= OnDevModePropertyChanged;
+        };
     }
+
+    private void SelectInitialPage()
+    {
+        var hasActiveProvider = _viewModel.IsLiteLLMActive || _antigravityViewModel.IsActive;
+        var targetIndex = !hasActiveProvider
+            ? 0
+            : (_lastSelectedPageIndex is >= 0 and <= 3 ? _lastSelectedPageIndex : 0);
+
+        SelectPage(targetIndex);
+    }
+
+    private void SelectPage(int index)
+    {
+        _suppressEvents = true;
+        NavProviders.IsChecked = index == 0;
+        NavAppearanceTray.IsChecked = index == 1;
+        NavWidget.IsChecked = index == 2;
+        NavGeneral.IsChecked = index == 3;
+        _suppressEvents = false;
+
+        PageProviders.Visibility = index == 0 ? Visibility.Visible : Visibility.Collapsed;
+        PageAppearanceTray.Visibility = index == 1 ? Visibility.Visible : Visibility.Collapsed;
+        PageWidget.Visibility = index == 2 ? Visibility.Visible : Visibility.Collapsed;
+        PageGeneral.Visibility = index == 3 ? Visibility.Visible : Visibility.Collapsed;
+        _lastSelectedPageIndex = index;
+    }
+
+    private void OnNavSelectionChanged(object sender, RoutedEventArgs e)
+    {
+        if (_suppressEvents) return;
+        if (NavProviders.IsChecked == true) SelectPage(0);
+        else if (NavAppearanceTray.IsChecked == true) SelectPage(1);
+        else if (NavWidget.IsChecked == true) SelectPage(2);
+        else if (NavGeneral.IsChecked == true) SelectPage(3);
+    }
+
+    private void OnGoToProvidersClick(object sender, RoutedEventArgs e) => SelectPage(0);
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -74,27 +120,79 @@ public partial class SettingsWindow : Window
             nameof(BudgetViewModel.FloatingWidgetTaskbarLocked) or
             nameof(BudgetViewModel.TaskbarWidgetLayout) or
             nameof(BudgetViewModel.DockedWidgetStyle) or
-            nameof(BudgetViewModel.HideSystemTrayIcons))
+            nameof(BudgetViewModel.HideSystemTrayIcons) or
+            nameof(BudgetViewModel.ShowProviderTrayIcons) or
+            nameof(BudgetViewModel.IconStyle) or
+            nameof(BudgetViewModel.LinePosition) or
+            nameof(BudgetViewModel.DisplayMode) or
+            nameof(BudgetViewModel.ShowRemaining) or
+            nameof(BudgetViewModel.LiteLLMEnabled) or
+            nameof(BudgetViewModel.IsLiteLLMConfigured) or
+            nameof(BudgetViewModel.IsLiteLLMActive) or
+            nameof(BudgetViewModel.EndpointUrl))
         {
-            Dispatcher.BeginInvoke(SyncFloatingWidgetControls);
+            Dispatcher.BeginInvoke(() =>
+            {
+                SyncDisplayControls();
+                RefreshProviderDependentUI();
+            });
         }
     }
 
-    private void SyncFloatingWidgetControls()
+    private void OnAntigravityPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is
+            nameof(AntigravityViewModel.IsEnabled) or
+            nameof(AntigravityViewModel.IsConfigured) or
+            nameof(AntigravityViewModel.IsActive) or
+            nameof(AntigravityViewModel.ResolvedCliPath) or
+            nameof(AntigravityViewModel.TrayMode) or
+            nameof(AntigravityViewModel.PinnedBucketId) or
+            nameof(AntigravityViewModel.ExtraTrayBuckets))
+        {
+            Dispatcher.BeginInvoke(RefreshProviderDependentUI);
+        }
+    }
+
+    private void OnDevModePropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(DevModeSettings.IsEnabled))
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                _apiKeyConfigured = !_viewModel.DevMode.IsEnabled && _secrets.IsConfigured;
+                UpdateConnectionValidation();
+                RefreshProviderDependentUI();
+            });
+        }
+    }
+
+    private void SyncDisplayControls()
     {
         _suppressEvents = true;
+
+        ShowProviderTrayIconsCheckBox.IsChecked = _viewModel.ShowProviderTrayIcons;
         FloatingWidgetCheckBox.IsChecked = _viewModel.FloatingWidgetEnabled;
-        DockToTaskbarCheckBox.IsChecked = _viewModel.FloatingWidgetDockedToTaskbar;
+        PlacementDockedRadio.IsChecked = _viewModel.FloatingWidgetDockedToTaskbar;
+        PlacementFloatingRadio.IsChecked = !_viewModel.FloatingWidgetDockedToTaskbar;
         TaskbarLockedCheckBox.IsChecked = _viewModel.FloatingWidgetTaskbarLocked;
         DockedLayoutCombo.SelectedItem = ((IList<EnumOption<TaskbarWidgetLayoutMode>>)DockedLayoutCombo.ItemsSource)
             .FirstOrDefault(o => o.Value == _viewModel.TaskbarWidgetLayout);
         DockedStyleCombo.SelectedItem = ((IList<EnumOption<DockedWidgetVisualStyle>>)DockedStyleCombo.ItemsSource)
             .FirstOrDefault(o => o.Value == _viewModel.DockedWidgetStyle);
         FloatingWidgetTopmostCheckBox.IsChecked = _viewModel.FloatingWidgetTopmost;
-        HideTrayIconsCheckBox.IsChecked = _viewModel.HideSystemTrayIcons;
+        DisplayModeCombo.SelectedItem = ((IList<EnumOption<MenuBarDisplayMode>>)DisplayModeCombo.ItemsSource)
+            .FirstOrDefault(o => o.Value == _viewModel.DisplayMode);
+        IndicatorStyleCombo.SelectedItem = ((IList<EnumOption<MenuBarIconStyle>>)IndicatorStyleCombo.ItemsSource)
+            .FirstOrDefault(o => o.Value == _viewModel.IconStyle);
+        LinePositionCombo.SelectedItem = ((IList<EnumOption<MenuBarLinePosition>>)LinePositionCombo.ItemsSource)
+            .FirstOrDefault(o => o.Value == _viewModel.LinePosition);
+        ShowRemainingCheckBox.IsChecked = _viewModel.ShowRemaining;
+
         var pct = Math.Round(_viewModel.FloatingWidgetOpacity * 100.0);
         FloatingWidgetOpacitySlider.Value = pct;
         FloatingWidgetOpacityText.Text = $"{pct.ToString("F0", CultureInfo.InvariantCulture)}%";
+
         UpdateDisplayRowVisibility();
         _suppressEvents = false;
     }
@@ -154,20 +252,18 @@ public partial class SettingsWindow : Window
     {
         _suppressEvents = true;
 
+        // Providers — LiteLLM
         LiteLLMEnabledCheckBox.IsChecked = _viewModel.LiteLLMEnabled;
-        ConnectionExpander.IsEnabled = _viewModel.LiteLLMEnabled;
         ProxyUrlBox.Text = _viewModel.EndpointUrl;
         _apiKeyConfigured = !_viewModel.DevMode.IsEnabled && _secrets.IsConfigured;
-        ConnectionExpander.IsExpanded = _viewModel.LiteLLMEnabled && !ConnectionSettings.StartsCollapsed(_viewModel.EndpointUrl, _apiKeyConfigured);
+        ConnectionExpander.IsExpanded = !ConnectionSettings.StartsCollapsed(_viewModel.EndpointUrl, _apiKeyConfigured);
         UpdateConnectionSummary();
         UpdateConnectionValidation();
 
+        // Providers — Antigravity
         AntigravityEnabledCheckBox.IsChecked = _antigravityViewModel.IsEnabled;
-        AntigravitySettingsPanel.Visibility = _antigravityViewModel.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
         AntigravityCliPathBox.Text = _antigravityViewModel.CliPath;
-        AntigravityDetectedBadge.Text = _antigravityViewModel.ResolvedCliPath is not null
-            ? "CLI detected"
-            : "CLI not found";
+        AntigravityCliExpander.IsExpanded = string.IsNullOrWhiteSpace(_antigravityViewModel.ResolvedCliPath);
         AntigravityTrayModeCombo.SelectedItem = ((IList<EnumOption<AntigravityTrayMode>>)AntigravityTrayModeCombo.ItemsSource)
             .FirstOrDefault(o => o.Value == _antigravityViewModel.TrayMode);
         AntigravityPinnedBucketCombo.SelectedItem = ((IList<StringOption>)AntigravityPinnedBucketCombo.ItemsSource)
@@ -179,16 +275,16 @@ public partial class SettingsWindow : Window
         ExtraIcon3p5h.IsChecked = extras.Contains(FloatingMetricKeys.ThirdParty5h);
         ExtraIcon3pWeekly.IsChecked = extras.Contains(FloatingMetricKeys.ThirdPartyWeekly);
         AntigravityNotificationsCheckBox.IsChecked = _antigravityViewModel.NotificationsEnabled;
-        UpdateAntigravityTrayRowVisibility();
 
+        // General
         AutoStartCheckBox.IsChecked = _autoStart.IsEnabled;
         CheckUpdatesCheckBox.IsChecked = _updateViewModel.IsEnabled;
         DailyActivityCheckBox.IsChecked = _viewModel.DailyActivityEnabled;
-
         RefreshIntervalCombo.SelectedItem = ((IList<IntOption>)RefreshIntervalCombo.ItemsSource)
             .FirstOrDefault(o => o.Value == _viewModel.UpdateIntervalMinutes)
             ?? ((IList<IntOption>)RefreshIntervalCombo.ItemsSource)[3];
 
+        // Floating Widget Metrics
         var floatMetrics = _viewModel.FloatingWidgetMetrics;
         FloatMetricLiteLLM.IsChecked = floatMetrics.Contains(FloatingMetricKeys.LiteLLM);
         FloatMetricGemini5h.IsChecked = floatMetrics.Contains(FloatingMetricKeys.Gemini5h);
@@ -196,34 +292,122 @@ public partial class SettingsWindow : Window
         FloatMetric3p5h.IsChecked = floatMetrics.Contains(FloatingMetricKeys.ThirdParty5h);
         FloatMetric3pWeekly.IsChecked = floatMetrics.Contains(FloatingMetricKeys.ThirdPartyWeekly);
 
-        DisplayModeCombo.SelectedItem = ((IList<EnumOption<MenuBarDisplayMode>>)DisplayModeCombo.ItemsSource)
-            .FirstOrDefault(o => o.Value == _viewModel.DisplayMode);
-        FloatingWidgetCheckBox.IsChecked = _viewModel.FloatingWidgetEnabled;
-        DockToTaskbarCheckBox.IsChecked = _viewModel.FloatingWidgetDockedToTaskbar;
-        TaskbarLockedCheckBox.IsChecked = _viewModel.FloatingWidgetTaskbarLocked;
-        DockedLayoutCombo.SelectedItem = ((IList<EnumOption<TaskbarWidgetLayoutMode>>)DockedLayoutCombo.ItemsSource)
-            .FirstOrDefault(o => o.Value == _viewModel.TaskbarWidgetLayout);
-        DockedStyleCombo.SelectedItem = ((IList<EnumOption<DockedWidgetVisualStyle>>)DockedStyleCombo.ItemsSource)
-            .FirstOrDefault(o => o.Value == _viewModel.DockedWidgetStyle);
-        FloatingWidgetTopmostCheckBox.IsChecked = _viewModel.FloatingWidgetTopmost;
-        HideTrayIconsCheckBox.IsChecked = _viewModel.HideSystemTrayIcons;
-        var opacityPct = Math.Round(_viewModel.FloatingWidgetOpacity * 100.0);
-        FloatingWidgetOpacitySlider.Value = opacityPct;
-        FloatingWidgetOpacityText.Text = $"{opacityPct.ToString("F0", CultureInfo.InvariantCulture)}%";
-        IndicatorStyleCombo.SelectedItem = ((IList<EnumOption<MenuBarIconStyle>>)IndicatorStyleCombo.ItemsSource)
-            .FirstOrDefault(o => o.Value == _viewModel.IconStyle);
-        LinePositionCombo.SelectedItem = ((IList<EnumOption<MenuBarLinePosition>>)LinePositionCombo.ItemsSource)
-            .FirstOrDefault(o => o.Value == _viewModel.LinePosition);
-        ShowRemainingCheckBox.IsChecked = _viewModel.ShowRemaining;
+        _suppressEvents = false;
 
-        UpdateDisplayRowVisibility();
+        SyncDisplayControls();
+        RefreshProviderDependentUI();
         UpdateDevModeVisibility();
         VersionFooterText.Text = $"LLM Budget Tracker v{UpdateChecker.AppVersion}";
-
-        _suppressEvents = false;
     }
 
-    private ConnectionSettings CurrentConnectionSettings =>
+    private void RefreshProviderDependentUI()
+    {
+        var liteEnabled = _viewModel.LiteLLMEnabled;
+        var liteActive = _viewModel.IsLiteLLMActive;
+        var agEnabled = _antigravityViewModel.IsEnabled;
+        var agActive = _antigravityViewModel.IsActive;
+        var anyActive = liteActive || agActive;
+
+        // LiteLLM card & status pill
+        LiteLLMBodyPanel.Visibility = liteEnabled ? Visibility.Visible : Visibility.Collapsed;
+        if (!liteEnabled)
+        {
+            SetStatusPill(LiteLLMStatusPill, LiteLLMStatusBadge, "Disabled", StatusTone.Muted);
+        }
+        else if (_viewModel.DevMode.IsEnabled)
+        {
+            SetStatusPill(LiteLLMStatusPill, LiteLLMStatusBadge, "Dev Mode", StatusTone.Accent);
+        }
+        else if (liteActive)
+        {
+            var host = Uri.TryCreate(_viewModel.EndpointUrl, UriKind.Absolute, out var uri)
+                ? uri.Host
+                : "configured";
+            SetStatusPill(LiteLLMStatusPill, LiteLLMStatusBadge, $"Connected · {host}", StatusTone.Success);
+        }
+        else
+        {
+            SetStatusPill(LiteLLMStatusPill, LiteLLMStatusBadge, "Not configured", StatusTone.Warning);
+        }
+        UpdateConnectionSummary();
+
+        // Antigravity card & status pill
+        AntigravitySettingsPanel.Visibility = agEnabled ? Visibility.Visible : Visibility.Collapsed;
+        AntigravityCliSummaryText.Text = _antigravityViewModel.ResolvedCliPath is not null
+            ? (string.IsNullOrWhiteSpace(_antigravityViewModel.CliPath) ? "Auto-detected on PATH" : "Custom path")
+            : "Not found";
+        if (!agEnabled)
+        {
+            SetStatusPill(AntigravityStatusPill, AntigravityStatusBadge, "Disabled", StatusTone.Muted);
+        }
+        else if (_viewModel.DevMode.IsEnabled)
+        {
+            SetStatusPill(AntigravityStatusPill, AntigravityStatusBadge, "Dev Mode", StatusTone.Accent);
+        }
+        else if (agActive)
+        {
+            SetStatusPill(AntigravityStatusPill, AntigravityStatusBadge, "CLI detected", StatusTone.Success);
+        }
+        else
+        {
+            SetStatusPill(AntigravityStatusPill, AntigravityStatusBadge, "CLI not found", StatusTone.Warning);
+        }
+
+        // Banners on Display pages
+        var bannerVisibility = anyActive ? Visibility.Collapsed : Visibility.Visible;
+        TrayNoProviderBanner.Visibility = bannerVisibility;
+        WidgetNoProviderBanner.Visibility = bannerVisibility;
+
+        // Appearance & Tray conditional sections
+        LiteLLMDisplayModeRow.Visibility = liteActive ? Visibility.Visible : Visibility.Collapsed;
+        AntigravityTraySection.Visibility = _viewModel.ShowProviderTrayIcons && agActive
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        UpdateAntigravityTrayRowVisibility();
+
+        // Widget Metrics card (visible only when widget enabled AND 2+ active metrics exist)
+        var availableMetricCount = (liteActive ? 1 : 0) + (agActive ? 4 : 0);
+        WidgetMetricsCard.Visibility = _viewModel.FloatingWidgetEnabled && availableMetricCount >= 2
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+        FloatMetricLiteLLM.Visibility = liteActive ? Visibility.Visible : Visibility.Collapsed;
+        var agMetricVis = agActive ? Visibility.Visible : Visibility.Collapsed;
+        FloatMetricGemini5h.Visibility = agMetricVis;
+        FloatMetricGeminiWeekly.Visibility = agMetricVis;
+        FloatMetric3p5h.Visibility = agMetricVis;
+        FloatMetric3pWeekly.Visibility = agMetricVis;
+
+        UpdateDisplayRowVisibility();
+    }
+
+    private enum StatusTone { Muted, Success, Warning, Accent }
+
+    private void SetStatusPill(Border pill, TextBlock badge, string text, StatusTone tone)
+    {
+        badge.Text = text;
+        switch (tone)
+        {
+            case StatusTone.Success:
+                pill.Background = new SolidColorBrush(MediaColor.FromArgb(36, 34, 197, 94));
+                badge.Foreground = new SolidColorBrush(MediaColor.FromRgb(34, 197, 94));
+                break;
+            case StatusTone.Warning:
+                pill.Background = new SolidColorBrush(MediaColor.FromArgb(36, 245, 158, 11));
+                badge.Foreground = new SolidColorBrush(MediaColor.FromRgb(245, 158, 11));
+                break;
+            case StatusTone.Accent:
+                pill.Background = new SolidColorBrush(MediaColor.FromArgb(36, 249, 115, 22));
+                badge.Foreground = new SolidColorBrush(MediaColor.FromRgb(249, 115, 22));
+                break;
+            default:
+                pill.Background = new SolidColorBrush(MediaColor.FromArgb(28, 136, 136, 136));
+                badge.Foreground = (System.Windows.Media.Brush)FindResource("TextFillColorSecondaryBrush");
+                break;
+        }
+    }
+
+    private ConnectionSettings GetCurrentConnectionSettings() =>
         new(ProxyUrlBox.Text.Trim(), ApiKeyBox.Password, _apiKeyConfigured);
 
     private void UpdateConnectionSummary()
@@ -241,7 +425,7 @@ public partial class SettingsWindow : Window
 
     private void UpdateConnectionValidation()
     {
-        var cs = CurrentConnectionSettings;
+        var cs = GetCurrentConnectionSettings();
         SavedKeyHintText.Visibility = _apiKeyConfigured ? Visibility.Visible : Visibility.Collapsed;
         CredentialNoticeBorder.Visibility = cs.ShowsKeychainNotice ? Visibility.Visible : Visibility.Collapsed;
 
@@ -276,7 +460,7 @@ public partial class SettingsWindow : Window
 
     private async void OnTestConnectionClick(object sender, RoutedEventArgs e)
     {
-        var cs = CurrentConnectionSettings;
+        var cs = GetCurrentConnectionSettings();
         string normalizedUrl;
         try
         {
@@ -311,7 +495,7 @@ public partial class SettingsWindow : Window
 
     private void OnSaveConnectionClick(object sender, RoutedEventArgs e)
     {
-        var cs = CurrentConnectionSettings;
+        var cs = GetCurrentConnectionSettings();
         if (!cs.CanSave) return;
 
         try
@@ -323,9 +507,11 @@ public partial class SettingsWindow : Window
             _viewModel.ClearDailyActivityData();
             ApiKeyBox.Password = "";
             _apiKeyConfigured = true;
+            _viewModel.NotifyCredentialsChanged();
             ConnectionExpander.IsExpanded = false;
             UpdateConnectionSummary();
             UpdateConnectionValidation();
+            RefreshProviderDependentUI();
             SetConnectionStatus("Settings saved", isSuccess: true);
             _ = _viewModel.RefreshAsync();
         }
@@ -377,15 +563,22 @@ public partial class SettingsWindow : Window
         }
     }
 
+    private void OnShowProviderTrayIconsClick(object sender, RoutedEventArgs e)
+    {
+        _viewModel.ShowProviderTrayIcons = ShowProviderTrayIconsCheckBox.IsChecked == true;
+        RefreshProviderDependentUI();
+    }
+
     private void OnFloatingWidgetClick(object sender, RoutedEventArgs e)
     {
         _viewModel.FloatingWidgetEnabled = FloatingWidgetCheckBox.IsChecked == true;
-        UpdateDisplayRowVisibility();
+        RefreshProviderDependentUI();
     }
 
-    private void OnDockToTaskbarClick(object sender, RoutedEventArgs e)
+    private void OnPlacementChanged(object sender, RoutedEventArgs e)
     {
-        _viewModel.FloatingWidgetDockedToTaskbar = DockToTaskbarCheckBox.IsChecked == true;
+        if (_suppressEvents) return;
+        _viewModel.FloatingWidgetDockedToTaskbar = PlacementDockedRadio.IsChecked == true;
         UpdateDisplayRowVisibility();
     }
 
@@ -414,12 +607,6 @@ public partial class SettingsWindow : Window
         WindowBoundsPersistence.SaveTaskbarOffsetX(null, _settings);
         WindowBoundsPersistence.SaveDockedWidgetWidth(null, _settings);
         _viewModel.RequestTaskbarAutoPosition();
-    }
-
-    private void OnHideTrayIconsClick(object sender, RoutedEventArgs e)
-    {
-        _viewModel.HideSystemTrayIcons = HideTrayIconsCheckBox.IsChecked == true;
-        UpdateDisplayRowVisibility();
     }
 
     private void OnFloatingWidgetTopmostClick(object sender, RoutedEventArgs e) =>
@@ -454,26 +641,18 @@ public partial class SettingsWindow : Window
         LinePositionRow.Visibility = _viewModel.IconStyle == MenuBarIconStyle.Line
             ? Visibility.Visible
             : Visibility.Collapsed;
-        DockToTaskbarCheckBox.Visibility = widgetOn ? Visibility.Visible : Visibility.Collapsed;
-        DockedLayoutRow.Visibility = docked ? Visibility.Visible : Visibility.Collapsed;
-        DockedStyleRow.Visibility = docked ? Visibility.Visible : Visibility.Collapsed;
-        DockedLockRow.Visibility = docked ? Visibility.Visible : Visibility.Collapsed;
-        FloatingWidgetTopmostCheckBox.Visibility = widgetOn && !docked
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-        FloatingWidgetOpacityRow.Visibility = showOpacity
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-        FloatingWidgetMetricsPanel.Visibility = widgetOn
-            ? Visibility.Visible
-            : Visibility.Collapsed;
+
+        WidgetOptionsPanel.Visibility = widgetOn ? Visibility.Visible : Visibility.Collapsed;
+        DockedOptionsPanel.Visibility = docked ? Visibility.Visible : Visibility.Collapsed;
+        FloatingOnlyOptionsPanel.Visibility = widgetOn && !docked ? Visibility.Visible : Visibility.Collapsed;
+        FloatingWidgetOpacityRow.Visibility = showOpacity ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void OnLiteLLMEnabledClick(object sender, RoutedEventArgs e)
     {
         var enabled = LiteLLMEnabledCheckBox.IsChecked == true;
         _viewModel.LiteLLMEnabled = enabled;
-        ConnectionExpander.IsEnabled = enabled;
+        RefreshProviderDependentUI();
         if (enabled)
         {
             _ = _viewModel.RefreshAsync();
@@ -484,7 +663,7 @@ public partial class SettingsWindow : Window
     {
         var enabled = AntigravityEnabledCheckBox.IsChecked == true;
         _antigravityViewModel.IsEnabled = enabled;
-        AntigravitySettingsPanel.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+        RefreshProviderDependentUI();
         if (enabled)
         {
             _ = _antigravityViewModel.RefreshAsync();
@@ -507,7 +686,8 @@ public partial class SettingsWindow : Window
         try
         {
             var result = await _antigravityViewModel.TestConnectionAsync(AntigravityCliPathBox.Text);
-            AntigravityDetectedBadge.Text = result.ResolvedCliPath is not null ? "CLI detected" : "CLI not found";
+            _antigravityViewModel.RefreshCliDetection();
+            RefreshProviderDependentUI();
             SetAntigravityStatus(result.Message, result.Success);
         }
         finally
@@ -520,9 +700,13 @@ public partial class SettingsWindow : Window
     private void OnSaveAntigravityPathClick(object sender, RoutedEventArgs e)
     {
         _antigravityViewModel.CliPath = AntigravityCliPathBox.Text;
-        AntigravityDetectedBadge.Text = _antigravityViewModel.ResolvedCliPath is not null
-            ? "CLI detected"
-            : "CLI not found";
+        _antigravityViewModel.RefreshCliDetection();
+        if (_antigravityViewModel.ResolvedCliPath is not null)
+        {
+            AntigravityCliExpander.IsExpanded = false;
+        }
+
+        RefreshProviderDependentUI();
         SetAntigravityStatus("CLI path saved", isSuccess: true);
         if (_antigravityViewModel.IsEnabled)
         {

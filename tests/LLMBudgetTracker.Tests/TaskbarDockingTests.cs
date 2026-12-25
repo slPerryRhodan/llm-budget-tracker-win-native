@@ -103,7 +103,7 @@ public sealed class TaskbarDockingTests
     }
 
     [Fact]
-    public void BudgetViewModel_EnforcesHideTrayIconsSafetyInvariantAndPersistsDockSettings()
+    public void BudgetViewModel_TrayAndWidgetAreIndependentAndPersistDockSettings()
     {
         var settings = new InMemorySettingsStore();
         var secrets = new InMemorySecretStore();
@@ -114,26 +114,31 @@ public sealed class TaskbarDockingTests
         using (var vm = new BudgetViewModel(settings, secrets, encrypted, net, lifecycle, startTimerImmediately: false))
         {
             Assert.False(vm.HideSystemTrayIcons);
+            Assert.True(vm.ShowProviderTrayIcons);
             Assert.False(vm.FloatingWidgetEnabled);
             Assert.False(vm.FloatingWidgetDockedToTaskbar);
 
-            // Hiding tray icons must automatically enable the widget so the app stays reachable.
-            vm.HideSystemTrayIcons = true;
-            Assert.True(vm.FloatingWidgetEnabled);
+            // Because the dedicated App Tray Icon is always visible, hiding provider tray icons
+            // must NOT force the progress bar widget on.
+            vm.ShowProviderTrayIcons = false;
             Assert.True(vm.HideSystemTrayIcons);
+            Assert.False(vm.ShowProviderTrayIcons);
+            Assert.False(vm.FloatingWidgetEnabled);
 
-            // Hiding the widget must automatically restore system tray icons.
+            // Turning the widget on and then off must NOT re-enable provider tray icons.
+            vm.FloatingWidgetEnabled = true;
+            Assert.True(vm.HideSystemTrayIcons);
             vm.FloatingWidgetEnabled = false;
-            Assert.False(vm.HideSystemTrayIcons);
+            Assert.True(vm.HideSystemTrayIcons);
+            Assert.False(vm.ShowProviderTrayIcons);
 
-            // Enabling taskbar docking must also enable the widget.
+            // Enabling taskbar docking still automatically enables the widget.
             vm.FloatingWidgetDockedToTaskbar = true;
             Assert.True(vm.FloatingWidgetEnabled);
 
             vm.FloatingWidgetTaskbarLocked = true;
             vm.TaskbarWidgetLayout = TaskbarWidgetLayoutMode.CompactStack;
             vm.DockedWidgetStyle = DockedWidgetVisualStyle.SmokedGlassPill;
-            vm.HideSystemTrayIcons = true;
         }
 
         // Reload from settings store and verify persistence
@@ -145,15 +150,73 @@ public sealed class TaskbarDockingTests
             Assert.Equal(TaskbarWidgetLayoutMode.CompactStack, reloaded.TaskbarWidgetLayout);
             Assert.Equal(DockedWidgetVisualStyle.SmokedGlassPill, reloaded.DockedWidgetStyle);
             Assert.True(reloaded.HideSystemTrayIcons);
+            Assert.False(reloaded.ShowProviderTrayIcons);
         }
 
-        // Guard against corrupt/stale persisted state where HideSystemTrayIcons=true but widget=false
+        // HideSystemTrayIcons=true with FloatingWidgetEnabled=false persists faithfully
         settings.SetBool(StorageKeys.App.FloatingWidgetEnabled, false);
         settings.SetBool(StorageKeys.App.HideSystemTrayIcons, true);
-        using (var guarded = new BudgetViewModel(settings, secrets, encrypted, net, lifecycle, startTimerImmediately: false))
+        using (var independent = new BudgetViewModel(settings, secrets, encrypted, net, lifecycle, startTimerImmediately: false))
         {
-            Assert.False(guarded.FloatingWidgetEnabled);
-            Assert.False(guarded.HideSystemTrayIcons);
+            Assert.False(independent.FloatingWidgetEnabled);
+            Assert.True(independent.HideSystemTrayIcons);
+            Assert.False(independent.ShowProviderTrayIcons);
         }
+    }
+
+    [Fact]
+    public void BudgetViewModel_IsLiteLLMActiveGatesFloatingRowOnConfiguredCredentialsOrDevMode()
+    {
+        var settings = new InMemorySettingsStore();
+        var secrets = new InMemorySecretStore();
+        var encrypted = new InMemoryEncryptedStore();
+        using var net = new FakeNetworkMonitor(connected: true);
+        var lifecycle = new FakeLifecycleService();
+
+        using var vm = new BudgetViewModel(settings, secrets, encrypted, net, lifecycle, startTimerImmediately: false);
+
+        // Enabled by default, but neither URL nor secret is configured.
+        Assert.True(vm.LiteLLMEnabled);
+        Assert.False(vm.IsLiteLLMConfigured);
+        Assert.False(vm.IsLiteLLMActive);
+        Assert.Null(vm.GetLiteLLMFloatingRow());
+
+        // URL alone is not configured.
+        vm.EndpointUrl = "https://proxy.example.com";
+        Assert.False(vm.IsLiteLLMConfigured);
+        Assert.False(vm.IsLiteLLMActive);
+        Assert.Null(vm.GetLiteLLMFloatingRow());
+
+        // Saving secret + notifying credentials activates LiteLLM and exposes floating row.
+        var activeChanged = false;
+        vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(BudgetViewModel.IsLiteLLMActive)) activeChanged = true;
+        };
+        secrets.Save("sk-test-123");
+        vm.NotifyCredentialsChanged();
+        Assert.True(activeChanged);
+        Assert.True(vm.IsLiteLLMConfigured);
+        Assert.True(vm.IsLiteLLMActive);
+        Assert.NotNull(vm.GetLiteLLMFloatingRow());
+
+        // Disabling LiteLLM turns IsLiteLLMActive off even when configured.
+        vm.LiteLLMEnabled = false;
+        Assert.True(vm.IsLiteLLMConfigured);
+        Assert.False(vm.IsLiteLLMActive);
+        Assert.Null(vm.GetLiteLLMFloatingRow());
+
+        // Dev Mode counts as configured when enabled.
+        secrets.Delete();
+        vm.EndpointUrl = "";
+        vm.LiteLLMEnabled = true;
+        vm.NotifyCredentialsChanged();
+        Assert.False(vm.IsLiteLLMConfigured);
+        Assert.False(vm.IsLiteLLMActive);
+
+        vm.DevMode.IsEnabled = true;
+        Assert.True(vm.IsLiteLLMConfigured);
+        Assert.True(vm.IsLiteLLMActive);
+        Assert.NotNull(vm.GetLiteLLMFloatingRow());
     }
 }

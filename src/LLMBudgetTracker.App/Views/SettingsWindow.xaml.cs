@@ -65,11 +65,13 @@ public partial class SettingsWindow : Window
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
         _antigravityViewModel.PropertyChanged += OnAntigravityPropertyChanged;
         _viewModel.DevMode.PropertyChanged += OnDevModePropertyChanged;
+        _updateViewModel.PropertyChanged += OnUpdateViewModelPropertyChanged;
         Closed += (_, _) =>
         {
             _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
             _antigravityViewModel.PropertyChanged -= OnAntigravityPropertyChanged;
             _viewModel.DevMode.PropertyChanged -= OnDevModePropertyChanged;
+            _updateViewModel.PropertyChanged -= OnUpdateViewModelPropertyChanged;
         };
     }
 
@@ -164,6 +166,66 @@ public partial class SettingsWindow : Window
                 UpdateConnectionValidation();
                 RefreshProviderDependentUI();
             });
+        }
+    }
+
+    private void OnUpdateViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e) =>
+        Dispatcher.BeginInvoke(SyncUpdateControls);
+
+    private void SyncUpdateControls()
+    {
+        var update = _updateViewModel.AvailableUpdate;
+        var checking = _updateViewModel.IsChecking;
+        var installing = _updateViewModel.IsInstalling;
+
+        CheckUpdatesNowButton.IsEnabled = !checking && !installing;
+        CheckUpdatesNowButton.Content = checking ? "Checking…" : "Check Now";
+
+        InstallUpdateButton.Visibility = update is not null ? Visibility.Visible : Visibility.Collapsed;
+        InstallUpdateButton.IsEnabled = !installing;
+        if (update is not null)
+        {
+            InstallUpdateButton.Content = installing
+                ? "Installing…"
+                : (update.CanAutoInstall ? $"Install v{update.Version}" : $"Open v{update.Version}");
+        }
+
+        if (installing)
+        {
+            SettingsUpdateProgressBar.Visibility = Visibility.Visible;
+            if (_updateViewModel.InstallProgress is double progress)
+            {
+                SettingsUpdateProgressBar.IsIndeterminate = false;
+                SettingsUpdateProgressBar.Value = progress;
+            }
+            else
+            {
+                SettingsUpdateProgressBar.IsIndeterminate = true;
+            }
+        }
+        else
+        {
+            SettingsUpdateProgressBar.Visibility = Visibility.Collapsed;
+        }
+
+        if (!string.IsNullOrWhiteSpace(_updateViewModel.StatusMessage))
+        {
+            UpdateStatusText.Text = _updateViewModel.StatusMessage;
+            UpdateStatusText.Foreground = _updateViewModel.IsStatusError
+                ? new SolidColorBrush(MediaColor.FromRgb(239, 68, 68))
+                : (update is not null
+                    ? new SolidColorBrush(MediaColor.FromRgb(34, 197, 94))
+                    : (System.Windows.Media.Brush)FindResource("TextFillColorSecondaryBrush"));
+        }
+        else if (update is not null)
+        {
+            UpdateStatusText.Text = $"Version {update.Version} is available (current: v{_updateViewModel.CurrentVersion}).";
+            UpdateStatusText.Foreground = new SolidColorBrush(MediaColor.FromRgb(34, 197, 94));
+        }
+        else
+        {
+            UpdateStatusText.Text = $"Installed version: v{_updateViewModel.CurrentVersion}";
+            UpdateStatusText.Foreground = (System.Windows.Media.Brush)FindResource("TextFillColorSecondaryBrush");
         }
     }
 
@@ -295,6 +357,7 @@ public partial class SettingsWindow : Window
         _suppressEvents = false;
 
         SyncDisplayControls();
+        SyncUpdateControls();
         RefreshProviderDependentUI();
         UpdateDevModeVisibility();
         VersionFooterText.Text = $"LLM Budget Tracker v{UpdateChecker.AppVersion}";
@@ -550,6 +613,12 @@ public partial class SettingsWindow : Window
 
     private void OnCheckUpdatesClick(object sender, RoutedEventArgs e) =>
         _updateViewModel.IsEnabled = CheckUpdatesCheckBox.IsChecked == true;
+
+    private async void OnCheckUpdatesNowClick(object sender, RoutedEventArgs e) =>
+        await _updateViewModel.CheckNowAsync();
+
+    private async void OnInstallUpdateClick(object sender, RoutedEventArgs e) =>
+        await _updateViewModel.InstallUpdateAsync();
 
     private void OnDailyActivityClick(object sender, RoutedEventArgs e) =>
         _ = _viewModel.SetDailyActivityEnabledAsync(DailyActivityCheckBox.IsChecked == true);

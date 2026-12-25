@@ -4,6 +4,26 @@ All notable changes to **LLM Budget Tracker (Windows)** are documented in this f
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.2] - 2026-12-25
+
+### Added
+
+* **One-Click In-App Self-Updater with SHA-256 Verification**
+  * Added `WindowsUpdateInstaller` (`IUpdateInstaller`) so clicking **Install Update** downloads the official `LLMBudgetTracker-Setup-<version>.exe` and `SHA256SUMS.txt` from trusted GitHub HTTPS hosts (validating every redirect), verifies the SHA-256 checksum in constant time before execution, launches the per-user Inno Setup installer silently (`/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS`, no UAC required), and cleanly shuts down the running instance.
+  * Added silent auto-relaunch (`--relaunch` with `Check: WizardSilent`) to `installer/LLMBudgetTracker.iss` so the updated app starts back up automatically once installation finishes.
+  * Added automatic browser fallback to the GitHub Release page on non-x64 / portable builds where no matching Setup `.exe` exists.
+* **Manual Update Check & Live Progress in Settings**
+  * Added **Check Now**, live update status feedback, an inline **Install vX.Y.Z** action button, and a progress bar under **Settings → General**.
+* **Unit Tests**
+  * Added tests covering immediate release detection, trusted GitHub download host filtering, `SHA256SUMS.txt` parsing, `UpdateChecker.DecodeRelease` asset extraction, manual `CheckNowAsync`, and `InstallUpdateAsync` (111/111 unit tests passing).
+
+### Changed
+
+* **Faster, Immediate Update Detection**
+  * Removed the 12-hour `MinimumReleaseAge` cooldown (`TimeSpan.Zero`), shortened automatic polling (`CheckInterval`) from 12 hours to **1 hour**, and triggered an immediate update check on app startup whenever automatic update checks are enabled.
+* **Overview Popover Update Banner**
+  * Replaced the broken `winget upgrade` instructions and **Copy Command** button in `PopoverWindow` with a direct **Install Update** button and live download/verification progress bar.
+
 ## [0.2.1] - 2026-12-25
 
 ### Added

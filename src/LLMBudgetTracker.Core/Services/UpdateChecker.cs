@@ -132,7 +132,41 @@ public sealed class UpdateChecker : IUpdateChecking, IDisposable
             throw new UpdateCheckException(UpdateCheckErrorCode.InvalidRelease);
         }
 
-        return UpdatePolicy.Release(payload.TagName, payload.PublishedAt)
+        string? installerName = null;
+        string? installerUrl = null;
+        string? checksumsUrl = null;
+
+        if (payload.Assets is not null)
+        {
+            foreach (var asset in payload.Assets)
+            {
+                if (string.IsNullOrWhiteSpace(asset.Name) || string.IsNullOrWhiteSpace(asset.BrowserDownloadUrl))
+                {
+                    continue;
+                }
+
+                if (installerUrl is null &&
+                    asset.Name.StartsWith("LLMBudgetTracker-Setup-", StringComparison.OrdinalIgnoreCase) &&
+                    asset.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                {
+                    installerName = asset.Name;
+                    installerUrl = asset.BrowserDownloadUrl;
+                }
+                else if (checksumsUrl is null &&
+                         string.Equals(asset.Name, "SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase))
+                {
+                    checksumsUrl = asset.BrowserDownloadUrl;
+                }
+            }
+        }
+
+        return UpdatePolicy.Release(
+                   payload.TagName,
+                   payload.PublishedAt,
+                   payload.HtmlUrl,
+                   installerName,
+                   installerUrl,
+                   checksumsUrl)
             ?? throw new UpdateCheckException(UpdateCheckErrorCode.InvalidRelease);
     }
 
@@ -144,7 +178,13 @@ public sealed class UpdateChecker : IUpdateChecking, IDisposable
         }
     }
 
+    private sealed record GitHubReleaseAsset(
+        [property: JsonPropertyName("name")] string? Name,
+        [property: JsonPropertyName("browser_download_url")] string? BrowserDownloadUrl);
+
     private sealed record GitHubReleasePayload(
         [property: JsonPropertyName("tag_name")] string? TagName,
-        [property: JsonPropertyName("published_at")] string? PublishedAt);
+        [property: JsonPropertyName("published_at")] string? PublishedAt,
+        [property: JsonPropertyName("html_url")] string? HtmlUrl,
+        [property: JsonPropertyName("assets")] List<GitHubReleaseAsset>? Assets);
 }

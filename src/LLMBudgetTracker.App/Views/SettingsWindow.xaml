@@ -619,11 +619,38 @@
                                        Margin="22,0,0,8" />
 
                             <CheckBox x:Name="CheckUpdatesCheckBox"
-                                      Content="Check for Updates (every 12 hours via GitHub Releases)"
-                                      Margin="0,6,0,12"
+                                      Content="Check for Updates automatically (on startup and every hour)"
+                                      Margin="0,6,0,8"
                                       Click="OnCheckUpdatesClick" />
 
-                            <DockPanel>
+                            <DockPanel Margin="22,0,0,6">
+                                <TextBlock x:Name="UpdateStatusText"
+                                           DockPanel.Dock="Left"
+                                           VerticalAlignment="Center"
+                                           Style="{StaticResource HelperTextStyle}"
+                                           MaxWidth="240" />
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                    <Button x:Name="CheckUpdatesNowButton"
+                                            Content="Check Now"
+                                            Padding="10,4"
+                                            Click="OnCheckUpdatesNowClick" />
+                                    <Button x:Name="InstallUpdateButton"
+                                            Content="Install Update"
+                                            Padding="10,4"
+                                            Margin="8,0,0,0"
+                                            Visibility="Collapsed"
+                                            Click="OnInstallUpdateClick" />
+                                </StackPanel>
+                            </DockPanel>
+
+                            <ProgressBar x:Name="SettingsUpdateProgressBar"
+                                         Height="4"
+                                         Minimum="0"
+                                         Maximum="1"
+                                         Margin="22,0,0,10"
+                                         Visibility="Collapsed" />
+
+                            <DockPanel Margin="0,4,0,0">
                                 <TextBlock DockPanel.Dock="Left" Text="Auto-refresh interval" VerticalAlignment="Center" />
                                 <ComboBox x:Name="RefreshIntervalCombo"
                                           DockPanel.Dock="Right"

@@ -1,4 +1,6 @@
+using System.Text;
 using LLMBudgetTracker.Core.Models;
+using LLMBudgetTracker.Core.Services;
 using LLMBudgetTracker.Core.ViewModels;
 using Xunit;
 
@@ -21,43 +23,137 @@ public sealed class OptionsAndUpdateTests
     }
 
     [Fact]
-    public void UpdatePolicy_EnforcesSemVerAnd12HourMaturity()
+    public void UpdatePolicy_DetectsNewReleaseImmediatelyAndValidatesHashesAndHosts()
     {
-        var now = new DateTimeOffset(2026, 5, 10, 18, 0, 0, TimeSpan.Zero);
-        var youngRelease = new ReleaseInfo("v0.0.11", now.AddHours(-6));
-        var matureRelease = new ReleaseInfo("v0.0.11", now.AddHours(-13));
+        var now = new DateTimeOffset(2026, 12, 25, 18, 0, 0, TimeSpan.Zero);
+        Assert.Equal(TimeSpan.FromHours(1), UpdatePolicy.CheckInterval);
+        Assert.Equal(TimeSpan.Zero, UpdatePolicy.MinimumReleaseAge);
 
-        Assert.Null(UpdatePolicy.AvailableUpdate("0.0.10", youngRelease, dismissedVersion: null, now));
-        var available = UpdatePolicy.AvailableUpdate("0.0.10", matureRelease, dismissedVersion: null, now);
+        var freshRelease = new ReleaseInfo(
+            Version: "v0.2.2",
+            PublishedAt: now.AddSeconds(-30),
+            ReleasePageUrl: "https://github.com/slPerryRhodan/llm-budget-tracker-win-native/releases/tag/v0.2.2",
+            InstallerAssetName: "LLMBudgetTracker-Setup-0.2.2.exe",
+            InstallerDownloadUrl: "https://github.com/slPerryRhodan/llm-budget-tracker-win-native/releases/download/v0.2.2/LLMBudgetTracker-Setup-0.2.2.exe",
+            ChecksumsDownloadUrl: "https://github.com/slPerryRhodan/llm-budget-tracker-win-native/releases/download/v0.2.2/SHA256SUMS.txt");
+
+        // Freshly published releases are detected immediately (no 12h wait)
+        var available = UpdatePolicy.AvailableUpdate("0.2.1", freshRelease, dismissedVersion: null, now);
         Assert.NotNull(available);
-        Assert.Equal("0.0.11", available!.Version);
-        Assert.Null(UpdatePolicy.AvailableUpdate("0.0.10", matureRelease, dismissedVersion: "0.0.11", now));
-        Assert.Null(UpdatePolicy.AvailableUpdate("0.0.11", matureRelease, dismissedVersion: null, now));
+        Assert.Equal("0.2.2", available!.Version);
+        Assert.True(available.CanAutoInstall);
+
+        // Dismissed or same/older versions are ignored
+        Assert.Null(UpdatePolicy.AvailableUpdate("0.2.1", freshRelease, dismissedVersion: "0.2.2", now));
+        Assert.Null(UpdatePolicy.AvailableUpdate("0.2.2", freshRelease, dismissedVersion: null, now));
+
+        // Trusted download URL validation
+        Assert.True(UpdatePolicy.IsTrustedReleaseDownloadUrl("https://github.com/owner/repo/releases/download/v0.2.2/app.exe"));
+        Assert.True(UpdatePolicy.IsTrustedReleaseDownloadUrl("https://objects.githubusercontent.com/github-production-release-asset/123"));
+        Assert.True(UpdatePolicy.IsTrustedReleaseDownloadUrl("https://release-assets.githubusercontent.com/123"));
+        Assert.False(UpdatePolicy.IsTrustedReleaseDownloadUrl("http://github.com/owner/repo/app.exe"));
+        Assert.False(UpdatePolicy.IsTrustedReleaseDownloadUrl("https://evil.example.com/app.exe"));
+
+        // SHA256SUMS.txt parsing
+        const string sums = """
+            aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  LLMBudgetTracker-0.2.2-win-x64-portable.zip
+            0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef  LLMBudgetTracker-Setup-0.2.2.exe
+            """;
+        Assert.Equal(
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            UpdatePolicy.FindExpectedSha256(sums, "LLMBudgetTracker-Setup-0.2.2.exe"));
+        Assert.Null(UpdatePolicy.FindExpectedSha256(sums, "missing.exe"));
     }
 
     [Fact]
-    public async Task UpdateViewModel_ChecksDismissesAndCopiesCommands()
+    public void UpdateChecker_DecodesReleaseAssetsAndFiltersUntrustedUrls()
     {
-        var now = new DateTimeOffset(2026, 5, 10, 18, 0, 0, TimeSpan.Zero);
+        const string json = """
+        {
+          "tag_name": "v0.2.2",
+          "published_at": "2026-12-25T17:00:00Z",
+          "html_url": "https://github.com/slPerryRhodan/llm-budget-tracker-win-native/releases/tag/v0.2.2",
+          "assets": [
+            {
+              "name": "LLMBudgetTracker-Setup-0.2.2.exe",
+              "browser_download_url": "https://github.com/slPerryRhodan/llm-budget-tracker-win-native/releases/download/v0.2.2/LLMBudgetTracker-Setup-0.2.2.exe"
+            },
+            {
+              "name": "SHA256SUMS.txt",
+              "browser_download_url": "https://github.com/slPerryRhodan/llm-budget-tracker-win-native/releases/download/v0.2.2/SHA256SUMS.txt"
+            }
+          ]
+        }
+        """;
+
+        var info = UpdateChecker.DecodeRelease(Encoding.UTF8.GetBytes(json));
+        Assert.Equal("v0.2.2", info.Version);
+        Assert.Equal("LLMBudgetTracker-Setup-0.2.2.exe", info.InstallerAssetName);
+        Assert.NotNull(info.InstallerDownloadUrl);
+        Assert.NotNull(info.ChecksumsDownloadUrl);
+
+        // Untrusted HTTP asset URL must be stripped
+        const string badJson = """
+        {
+          "tag_name": "v0.2.2",
+          "published_at": "2026-12-25T17:00:00Z",
+          "html_url": "http://evil.example.com/release",
+          "assets": [
+            {
+              "name": "LLMBudgetTracker-Setup-0.2.2.exe",
+              "browser_download_url": "http://evil.example.com/setup.exe"
+            }
+          ]
+        }
+        """;
+        var badInfo = UpdateChecker.DecodeRelease(Encoding.UTF8.GetBytes(badJson));
+        Assert.Null(badInfo.ReleasePageUrl);
+        Assert.Null(badInfo.InstallerDownloadUrl);
+        Assert.Null(badInfo.InstallerAssetName);
+    }
+
+    [Fact]
+    public async Task UpdateViewModel_CheckNowIgnoresThrottleInstallsAndDismisses()
+    {
+        var now = new DateTimeOffset(2026, 12, 25, 18, 0, 0, TimeSpan.Zero);
         var settings = new InMemorySettingsStore();
-        var clipboard = new FakeClipboardService();
+        var installer = new FakeUpdateInstaller();
         var checker = new FakeUpdateChecker
         {
-            Handler = _ => Task.FromResult(new ReleaseInfo("v0.0.12", now.AddHours(-24)))
+            Handler = _ => Task.FromResult(new ReleaseInfo(
+                Version: "v0.2.2",
+                PublishedAt: now.AddMinutes(-1),
+                ReleasePageUrl: "https://github.com/slPerryRhodan/llm-budget-tracker-win-native/releases/tag/v0.2.2",
+                InstallerAssetName: "LLMBudgetTracker-Setup-0.2.2.exe",
+                InstallerDownloadUrl: "https://github.com/slPerryRhodan/llm-budget-tracker-win-native/releases/download/v0.2.2/LLMBudgetTracker-Setup-0.2.2.exe",
+                ChecksumsDownloadUrl: "https://github.com/slPerryRhodan/llm-budget-tracker-win-native/releases/download/v0.2.2/SHA256SUMS.txt"))
         };
 
-        using var vm = new UpdateViewModel(settings, checker, currentVersion: "0.0.10", clipboard: clipboard, now: () => now);
+        using var vm = new UpdateViewModel(settings, checker, currentVersion: "0.2.1", now: () => now, installer: installer);
         await vm.CheckIfDueAsync(now);
 
         Assert.Equal(1, checker.CallCount);
         Assert.NotNull(vm.AvailableUpdate);
-        Assert.Equal("0.0.12", vm.AvailableUpdate!.Version);
+        Assert.Equal("0.2.2", vm.AvailableUpdate!.Version);
+        Assert.True(vm.AvailableUpdate.CanAutoInstall);
 
-        vm.CopyCommands();
-        Assert.Equal(UpdateViewModel.UpdateCommand, clipboard.LastText);
-
+        // Dismiss hides the banner, but explicit CheckNowAsync bypasses throttle & restores it
         vm.Dismiss();
         Assert.Null(vm.AvailableUpdate);
+
+        await vm.CheckIfDueAsync(now.AddMinutes(5));
+        Assert.Equal(1, checker.CallCount); // Still throttled for background check
+
+        await vm.CheckNowAsync();
+        Assert.Equal(2, checker.CallCount); // Manual check runs immediately
+        Assert.NotNull(vm.AvailableUpdate);
+
+        // Install triggers IUpdateInstaller with the resolved update metadata
+        var installResult = await vm.InstallUpdateAsync();
+        Assert.Equal(UpdateInstallOutcome.InstallerLaunched, installResult.Outcome);
+        Assert.Single(installer.Calls);
+        Assert.Equal("0.2.2", installer.Calls[0].Version);
+        Assert.False(vm.IsInstalling);
     }
 
     [Fact]

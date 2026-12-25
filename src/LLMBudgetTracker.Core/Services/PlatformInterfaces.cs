@@ -106,6 +106,25 @@ public interface IUpdateChecking
     Task<ReleaseInfo> FetchLatestReleaseAsync(CancellationToken cancellationToken = default);
 }
 
+public enum UpdateInstallOutcome
+{
+    InstallerLaunched,
+    OpenedReleasePage,
+    Failed
+}
+
+public sealed record UpdateInstallResult(
+    UpdateInstallOutcome Outcome,
+    string Message);
+
+public interface IUpdateInstaller
+{
+    Task<UpdateInstallResult> InstallUpdateAsync(
+        AvailableUpdate update,
+        Action<double?, string>? reportProgress = null,
+        CancellationToken cancellationToken = default);
+}
+
 public interface IAntigravityCliClient
 {
     string? DetectCliPath(string? customPath = null);

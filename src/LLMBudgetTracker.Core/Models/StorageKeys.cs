@@ -87,6 +87,10 @@ public static class StorageKeys
         public const string LastCheck = "update.lastCheck";
         public const string LatestVersion = "update.latestVersion";
         public const string LatestPublishedAt = "update.latestPublishedAt";
+        public const string LatestReleasePageUrl = "update.latestReleasePageUrl";
+        public const string LatestInstallerAssetName = "update.latestInstallerAssetName";
+        public const string LatestInstallerDownloadUrl = "update.latestInstallerDownloadUrl";
+        public const string LatestChecksumsDownloadUrl = "update.latestChecksumsDownloadUrl";
         public const string DismissedVersion = "update.dismissedVersion";
         public const string CheckEnabled = "update.checkEnabled";
     }
@@ -113,8 +117,10 @@ public static class StorageKeys
         DevMode.AgGemini5hResetHours, DevMode.AgGeminiWeeklyResetDays,
         DevLog.Requests, Dashboard.FrameKey,
         ChartUi.UnifiedChartMetric, ChartUi.UnifiedChartModel, ChartUi.ModelSpendRange,
-        Update.LastCheck, Update.LatestVersion, Update.LatestPublishedAt, Update.DismissedVersion,
-        Update.CheckEnabled
+        Update.LastCheck, Update.LatestVersion, Update.LatestPublishedAt,
+        Update.LatestReleasePageUrl, Update.LatestInstallerAssetName,
+        Update.LatestInstallerDownloadUrl, Update.LatestChecksumsDownloadUrl,
+        Update.DismissedVersion, Update.CheckEnabled
     ];
 
     public static bool LoadShowRemaining(ISettingsStore store) =>

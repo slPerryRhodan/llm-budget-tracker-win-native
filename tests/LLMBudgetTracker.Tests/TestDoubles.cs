@@ -141,6 +141,27 @@ internal sealed class FakeUpdateChecker : IUpdateChecking
     }
 }
 
+internal sealed class FakeUpdateInstaller : IUpdateInstaller
+{
+    public Func<AvailableUpdate, Action<double?, string>?, CancellationToken, Task<UpdateInstallResult>>? Handler { get; set; }
+    public List<AvailableUpdate> Calls { get; } = [];
+
+    public async Task<UpdateInstallResult> InstallUpdateAsync(
+        AvailableUpdate update,
+        Action<double?, string>? reportProgress = null,
+        CancellationToken cancellationToken = default)
+    {
+        Calls.Add(update);
+        if (Handler is not null)
+        {
+            return await Handler(update, reportProgress, cancellationToken).ConfigureAwait(false);
+        }
+
+        reportProgress?.Invoke(0.5, "Downloading…");
+        return new UpdateInstallResult(UpdateInstallOutcome.InstallerLaunched, $"Installing v{update.Version}…");
+    }
+}
+
 internal sealed class FakeAntigravityCliClient : IAntigravityCliClient
 {
     public string? DetectedPath { get; set; } = @"C:\tools\agy.exe";

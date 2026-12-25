@@ -14,6 +14,7 @@ public partial class App : System.Windows.Application
     private BudgetViewModel? _budgetViewModel;
     private AntigravityViewModel? _antigravityViewModel;
     private UpdateViewModel? _updateViewModel;
+    private WindowsUpdateInstaller? _updateInstaller;
     private TrayController? _trayController;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -68,12 +69,14 @@ public partial class App : System.Windows.Application
 
         _budgetViewModel.AttachSecondaryRefresh(ct => _antigravityViewModel.RefreshAsync(ct));
 
+        _updateInstaller = new WindowsUpdateInstaller(lifecycle);
         _updateViewModel = new UpdateViewModel(
             settings: settingsStore,
             checker: new UpdateChecker(),
             currentVersion: UpdateChecker.AppVersion,
             networkMonitor: _networkMonitor,
-            clipboard: clipboard);
+            clipboard: clipboard,
+            installer: _updateInstaller);
 
         _trayController = new TrayController(
             _budgetViewModel,
@@ -94,6 +97,7 @@ public partial class App : System.Windows.Application
     {
         _trayController?.Dispose();
         _updateViewModel?.Dispose();
+        _updateInstaller?.Dispose();
         _budgetViewModel?.Dispose();
         _networkMonitor?.Dispose();
         ReleaseSingleInstanceMutex();

@@ -590,6 +590,47 @@ public partial class PopoverWindow : Window
         UpdateBanner.Visibility = Visibility.Visible;
         UpdateTitleText.Text = $"Version {update.Version} is available";
         UpdateCurrentVersionText.Text = $"You have {update.CurrentVersion}";
+
+        var installing = _updateViewModel.IsInstalling;
+        InstallUpdateButton.IsEnabled = !installing;
+        InstallUpdateButton.Content = installing
+            ? "Installing…"
+            : (update.CanAutoInstall ? "Install Update" : "Open Release");
+        DismissUpdateButton.IsEnabled = !installing;
+        DismissUpdateButton.Visibility = installing ? Visibility.Collapsed : Visibility.Visible;
+
+        if (installing)
+        {
+            UpdateInstallProgressBar.Visibility = Visibility.Visible;
+            if (_updateViewModel.InstallProgress is double progress)
+            {
+                UpdateInstallProgressBar.IsIndeterminate = false;
+                UpdateInstallProgressBar.Value = progress;
+            }
+            else
+            {
+                UpdateInstallProgressBar.IsIndeterminate = true;
+            }
+        }
+        else
+        {
+            UpdateInstallProgressBar.Visibility = Visibility.Collapsed;
+        }
+
+        if (!string.IsNullOrWhiteSpace(_updateViewModel.StatusMessage))
+        {
+            UpdateDescriptionText.Text = _updateViewModel.StatusMessage;
+            UpdateDescriptionText.Foreground = _updateViewModel.IsStatusError
+                ? new SolidColorBrush(MediaColor.FromRgb(239, 68, 68))
+                : (System.Windows.Media.Brush)FindResource("TextFillColorPrimaryBrush");
+        }
+        else
+        {
+            UpdateDescriptionText.Text = update.CanAutoInstall
+                ? "Downloads the official installer from GitHub, verifies SHA-256, and updates automatically."
+                : "Open GitHub Releases to download the latest version for your architecture.";
+            UpdateDescriptionText.Foreground = (System.Windows.Media.Brush)FindResource("TextFillColorPrimaryBrush");
+        }
     }
 
     private void UpdateMainCards()
@@ -993,12 +1034,9 @@ public partial class PopoverWindow : Window
         }
     }
 
-    private async void OnCopyUpdateCommandClick(object sender, RoutedEventArgs e)
+    private async void OnInstallUpdateClick(object sender, RoutedEventArgs e)
     {
-        _updateViewModel.CopyCommands();
-        CopyUpdateCommandButton.Content = "Copied!";
-        await Task.Delay(2000);
-        CopyUpdateCommandButton.Content = "Copy Command";
+        await _updateViewModel.InstallUpdateAsync();
     }
 
     private void OnDismissUpdateClick(object sender, RoutedEventArgs e) =>

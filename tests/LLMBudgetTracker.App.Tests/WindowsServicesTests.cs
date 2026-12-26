@@ -7,6 +7,8 @@ using System.Text;
 using LLMBudgetTracker.App.Services;
 using LLMBudgetTracker.Core.Models;
 using LLMBudgetTracker.Core.Services;
+using LLMBudgetTracker.Core.ViewModels;
+using MenuItem = System.Windows.Controls.MenuItem;
 using Xunit;
 
 namespace LLMBudgetTracker.App.Tests;
@@ -294,6 +296,103 @@ public sealed class WindowsServicesTests
         {
             TryDeleteDir(dir);
         }
+    }
+
+    [Fact]
+    public void AppContextMenuFactory_CreatesExpectedUnifiedItemsAndCheckStates()
+    {
+        Exception? threadError = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var dir = CreateTempDir();
+                try
+                {
+                    using var settings = new JsonSettingsStore(Path.Combine(dir, "settings.json"));
+                    var secrets = new StubSecretStore();
+                    var encrypted = new StubEncryptedStore();
+                    var net = new StubNetworkMonitor();
+                    var lifecycle = new DummyLifecycleService();
+
+                    using var vm = new BudgetViewModel(
+                        settings,
+                        secrets,
+                        encrypted,
+                        net,
+                        lifecycle,
+                        startTimerImmediately: false);
+
+                    vm.FloatingWidgetEnabled = true;
+                    vm.FloatingWidgetDockedToTaskbar = true;
+
+                    var menu = AppContextMenuFactory.Create(
+                        vm,
+                        openOverview: () => { },
+                        openDashboard: () => { },
+                        refreshNow: () => { },
+                        openSettings: () => { },
+                        quitApp: () => { });
+
+                    var items = menu.Items.OfType<MenuItem>().ToList();
+                    var headers = items.Select(i => i.Header?.ToString() ?? string.Empty).ToArray();
+                    Assert.Equal(
+                        [
+                            "Open Overview",
+                            "Open Dashboard",
+                            "Show Progress Bar Widget",
+                            "Dock Widget to Taskbar",
+                            "Refresh Now",
+                            "Settings...",
+                            "Quit App"
+                        ],
+                        headers);
+
+                    var showItem = items[2];
+                    var dockItem = items[3];
+                    Assert.True(showItem.IsCheckable);
+                    Assert.True(showItem.IsChecked);
+                    Assert.True(dockItem.IsCheckable);
+                    Assert.True(dockItem.IsChecked);
+                }
+                finally
+                {
+                    TryDeleteDir(dir);
+                }
+            }
+            catch (Exception ex)
+            {
+                threadError = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        Assert.Null(threadError);
+    }
+
+    private sealed class StubSecretStore : ISecretStore
+    {
+        public bool IsConfigured => false;
+        public string Load() => string.Empty;
+        public void Save(string value) { }
+        public void Delete() { }
+    }
+
+    private sealed class StubEncryptedStore : IEncryptedStore
+    {
+        public void Set(byte[] data, string key) { }
+        public byte[]? GetData(string key) => null;
+        public void Remove(string key) { }
+    }
+
+    private sealed class StubNetworkMonitor : INetworkMonitor
+    {
+        public bool IsConnected => true;
+        public event Action? BecameReachable { add { } remove { } }
+        public event Action? BecameUnreachable { add { } remove { } }
+        public void Dispose() { }
     }
 
     private sealed class DummyLifecycleService : IAppLifecycleService

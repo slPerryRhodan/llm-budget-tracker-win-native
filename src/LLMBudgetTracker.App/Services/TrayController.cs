@@ -1,22 +1,30 @@
 using System.ComponentModel;
 using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Controls.Primitives;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using LLMBudgetTracker.App.Views;
 using LLMBudgetTracker.Core.Models;
 using LLMBudgetTracker.Core.Services;
 using LLMBudgetTracker.Core.ViewModels;
+using ContextMenu = System.Windows.Controls.ContextMenu;
 using Forms = System.Windows.Forms;
 
 namespace LLMBudgetTracker.App.Services;
 
 /// <summary>
-/// Manages the permanent Windows System Tray NotifyIcon, custom Fluent hover tooltip,
-/// tray-anchored PopoverWindow, DashboardWindow, SettingsWindow, and FloatingWidgetWindow.
+/// Manages the permanent Windows System Tray NotifyIcon, shared Fluent WPF context menu,
+/// custom Fluent hover tooltip, tray-anchored PopoverWindow, DashboardWindow, SettingsWindow,
+/// and FloatingWidgetWindow.
 /// </summary>
 public sealed class TrayController : IDisposable
 {
     private const int HoverLeaveThresholdPx = 5;
+    private const int GwlExStyle = -20;
+    private const int WsExToolWindow = 0x00000080;
+    private const uint SwpNoZOrder = 0x0004;
 
     private readonly BudgetViewModel _viewModel;
     private readonly AntigravityViewModel _antigravityViewModel;
@@ -28,9 +36,6 @@ public sealed class TrayController : IDisposable
     private readonly IAppLifecycleService _lifecycle;
     private readonly WindowsNotificationService _notificationService;
 
-    private readonly Forms.ContextMenuStrip _contextMenu;
-    private readonly Forms.ToolStripMenuItem _floatingWidgetMenuItem;
-    private readonly Forms.ToolStripMenuItem _dockWidgetMenuItem;
     private readonly Icon _appIcon;
     private readonly Forms.NotifyIcon _notifyIcon;
     private readonly DispatcherTimer _tooltipHoverTimer;
@@ -42,6 +47,8 @@ public sealed class TrayController : IDisposable
     private bool _tooltipUpdatePending;
     private bool _disposed;
 
+    private Window? _trayMenuHostWindow;
+    private ContextMenu? _activeTrayContextMenu;
     private TrayTooltipWindow? _trayTooltipWindow;
     private PopoverWindow? _popoverWindow;
     private DashboardWindow? _dashboardWindow;
@@ -69,38 +76,6 @@ public sealed class TrayController : IDisposable
         _lifecycle = lifecycle;
         _notificationService = notificationService;
 
-        _contextMenu = new Forms.ContextMenuStrip();
-        _contextMenu.Opening += (_, _) => RunOnUi(HideTrayTooltip);
-        _contextMenu.Items.Add("Open Overview", null, (_, _) => RunOnUi(() => TogglePopover()));
-        _contextMenu.Items.Add("Open Dashboard", null, (_, _) => RunOnUi(() => ShowDashboard()));
-
-        _floatingWidgetMenuItem = new Forms.ToolStripMenuItem("Show Progress Bar Widget")
-        {
-            CheckOnClick = true,
-            Checked = _viewModel.FloatingWidgetEnabled
-        };
-        _floatingWidgetMenuItem.Click += (_, _) =>
-        {
-            RunOnUi(() => _viewModel.FloatingWidgetEnabled = _floatingWidgetMenuItem.Checked);
-        };
-        _contextMenu.Items.Add(_floatingWidgetMenuItem);
-
-        _dockWidgetMenuItem = new Forms.ToolStripMenuItem("Dock Widget to Taskbar")
-        {
-            CheckOnClick = true,
-            Checked = _viewModel.FloatingWidgetDockedToTaskbar
-        };
-        _dockWidgetMenuItem.Click += (_, _) =>
-        {
-            RunOnUi(() => _viewModel.FloatingWidgetDockedToTaskbar = _dockWidgetMenuItem.Checked);
-        };
-        _contextMenu.Items.Add(_dockWidgetMenuItem);
-        _contextMenu.Items.Add(new Forms.ToolStripSeparator());
-        _contextMenu.Items.Add("Refresh Now", null, (_, _) => _ = _viewModel.RefreshAllAsync());
-        _contextMenu.Items.Add("Settings...", null, (_, _) => RunOnUi(ShowSettings));
-        _contextMenu.Items.Add(new Forms.ToolStripSeparator());
-        _contextMenu.Items.Add("Quit App", null, (_, _) => _lifecycle.Shutdown());
-
         _tooltipHoverTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
         _tooltipHoverTimer.Tick += OnTooltipHoverTimerTick;
 
@@ -111,7 +86,6 @@ public sealed class TrayController : IDisposable
         _notifyIcon = new Forms.NotifyIcon
         {
             Icon = _appIcon,
-            ContextMenuStrip = _contextMenu,
             Text = string.Empty,
             Visible = true
         };
@@ -125,6 +99,8 @@ public sealed class TrayController : IDisposable
         UpdateTooltipContent();
         SyncFloatingWidget();
     }
+
+    private bool IsTrayContextMenuOpen => _activeTrayContextMenu is { IsOpen: true };
 
     private static Icon LoadAppTrayIcon()
     {
@@ -172,6 +148,7 @@ public sealed class TrayController : IDisposable
             {
                 RunOnUi(() =>
                 {
+                    CloseTrayContextMenu();
                     if (!_viewModel.IsLiteLLMActive && !_antigravityViewModel.IsActive)
                     {
                         ShowSettings();
@@ -183,6 +160,14 @@ public sealed class TrayController : IDisposable
                 });
             }
         };
+        _notifyIcon.MouseUp += (_, e) =>
+        {
+            if (e.Button == Forms.MouseButtons.Right)
+            {
+                var cursorPos = Forms.Control.MousePosition;
+                RunOnUi(() => ShowTrayContextMenu(cursorPos));
+            }
+        };
         _notifyIcon.MouseMove += (_, _) =>
         {
             var cursorPos = Forms.Control.MousePosition;
@@ -190,9 +175,107 @@ public sealed class TrayController : IDisposable
         };
     }
 
+    private Window EnsureTrayMenuHostWindow()
+    {
+        if (_trayMenuHostWindow is not null)
+        {
+            return _trayMenuHostWindow;
+        }
+
+        var host = new Window
+        {
+            Width = 1,
+            Height = 1,
+            WindowStyle = WindowStyle.None,
+            ResizeMode = ResizeMode.NoResize,
+            ShowInTaskbar = false,
+            AllowsTransparency = true,
+            Background = System.Windows.Media.Brushes.Transparent,
+            Topmost = true,
+            ShowActivated = true
+        };
+        host.SourceInitialized += (_, _) =>
+        {
+            var hwnd = new WindowInteropHelper(host).Handle;
+            if (hwnd != IntPtr.Zero)
+            {
+                var exStyle = GetWindowLong(hwnd, GwlExStyle);
+                _ = SetWindowLong(hwnd, GwlExStyle, exStyle | WsExToolWindow);
+            }
+        };
+        host.Deactivated += (_, _) =>
+        {
+            if (_activeTrayContextMenu is { IsOpen: true } menu)
+            {
+                menu.IsOpen = false;
+            }
+        };
+
+        _trayMenuHostWindow = host;
+        return host;
+    }
+
+    private void ShowTrayContextMenu(System.Drawing.Point cursorPosPx)
+    {
+        if (_disposed) return;
+
+        HideTrayTooltip();
+        CloseTrayContextMenu();
+
+        var host = EnsureTrayMenuHostWindow();
+        if (!host.IsVisible)
+        {
+            host.Show();
+        }
+
+        var hwnd = new WindowInteropHelper(host).Handle;
+        if (hwnd != IntPtr.Zero)
+        {
+            // Place the invisible 1x1 owner window at the exact physical cursor point so WPF
+            // renders the Fluent ContextMenu on the clicked monitor at that monitor's DPI,
+            // and take foreground focus so clicking outside or pressing Esc dismisses it cleanly.
+            _ = SetWindowPos(hwnd, IntPtr.Zero, cursorPosPx.X, cursorPosPx.Y, 1, 1, SwpNoZOrder);
+            _ = SetForegroundWindow(hwnd);
+        }
+
+        var menu = AppContextMenuFactory.Create(
+            _viewModel,
+            openOverview: () => TogglePopover(),
+            openDashboard: () => ShowDashboard(),
+            refreshNow: () => _ = _viewModel.RefreshAllAsync(),
+            openSettings: ShowSettings,
+            quitApp: () => _lifecycle.Shutdown());
+
+        menu.PlacementTarget = host;
+        menu.Placement = PlacementMode.MousePoint;
+        menu.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_activeTrayContextMenu, menu))
+            {
+                _activeTrayContextMenu = null;
+            }
+
+            if (_trayMenuHostWindow is { IsVisible: true } owner && !_disposed)
+            {
+                owner.Hide();
+            }
+        };
+
+        _activeTrayContextMenu = menu;
+        menu.IsOpen = true;
+    }
+
+    private void CloseTrayContextMenu()
+    {
+        if (_activeTrayContextMenu is { IsOpen: true } menu)
+        {
+            menu.IsOpen = false;
+        }
+    }
+
     private void HandleTrayHover(System.Drawing.Point cursorPos)
     {
-        if (_popoverWindow is { IsVisible: true } || _contextMenu.Visible)
+        if (_popoverWindow is { IsVisible: true } || IsTrayContextMenuOpen)
         {
             HideTrayTooltip();
             return;
@@ -225,7 +308,7 @@ public sealed class TrayController : IDisposable
     {
         _tooltipHoverTimer.Stop();
 
-        if (_popoverWindow is { IsVisible: true } || _contextMenu.Visible)
+        if (_popoverWindow is { IsVisible: true } || IsTrayContextMenuOpen)
         {
             HideTrayTooltip();
             return;
@@ -243,7 +326,7 @@ public sealed class TrayController : IDisposable
     private void OnTooltipLeaveTimerTick(object? sender, EventArgs e)
     {
         if (_popoverWindow is { IsVisible: true } ||
-            _contextMenu.Visible ||
+            IsTrayContextMenuOpen ||
             Forms.Control.MouseButtons != Forms.MouseButtons.None ||
             !IsCursorAtTrayHoverAnchor())
         {
@@ -322,17 +405,7 @@ public sealed class TrayController : IDisposable
             RunOnUi(() =>
             {
                 if (_disposed) return;
-                _floatingWidgetMenuItem.Checked = _viewModel.FloatingWidgetEnabled;
                 SyncFloatingWidget();
-            });
-        }
-
-        if (e.PropertyName == nameof(BudgetViewModel.FloatingWidgetDockedToTaskbar))
-        {
-            RunOnUi(() =>
-            {
-                if (_disposed) return;
-                _dockWidgetMenuItem.Checked = _viewModel.FloatingWidgetDockedToTaskbar;
             });
         }
     }
@@ -557,6 +630,8 @@ public sealed class TrayController : IDisposable
         _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
         _antigravityViewModel.PropertyChanged -= OnAntigravityPropertyChanged;
 
+        CloseTrayContextMenu();
+        _trayMenuHostWindow?.Close();
         _trayTooltipWindow?.Close();
         _popoverWindow?.Close();
         _dashboardWindow?.Close();
@@ -566,6 +641,19 @@ public sealed class TrayController : IDisposable
         _notifyIcon.Visible = false;
         _notifyIcon.Dispose();
         _appIcon.Dispose();
-        _contextMenu.Dispose();
     }
+
+    [DllImport("user32.dll")]
+    private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll")]
+    private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetForegroundWindow(IntPtr hWnd);
 }

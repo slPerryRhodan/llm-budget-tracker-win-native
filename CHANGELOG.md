@@ -4,6 +4,16 @@ All notable changes to **LLM Budget Tracker (Windows)** are documented in this f
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.1] - 2026-12-26
+
+### Changed
+
+* **Unified Fluent Context Menu (`AppContextMenuFactory`, `TrayController`, `FloatingWidgetWindow`)**
+  * Replaced the legacy WinForms `ContextMenuStrip` on the system tray icon with the Windows 11 Fluent WPF `ContextMenu` (`ThemeMode="System"`), positioned via a hidden `WS_EX_TOOLWINDOW` host at the physical cursor point for reliable multi-monitor/mixed-DPI rendering and click-outside/`Esc` dismissal.
+  * Aligned both the system tray icon and the progress bar widget right-click menus onto a single shared 7-item menu (`Open Overview`, `Open Dashboard`, `Show Progress Bar Widget`, `Dock Widget to Taskbar`, `Refresh Now`, `Settings...`, `Quit App`), keeping detailed widget customization inside **Settings → Taskbar & Widget**.
+* **Tests**
+  * Added an STA integration test in `LLMBudgetTracker.App.Tests` verifying `AppContextMenuFactory` items and checkable states.
+
 ## [0.3.0] - 2026-12-26
 
 ### Removed

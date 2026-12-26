@@ -1,7 +1,5 @@
 using System.ComponentModel;
-using System.Globalization;
 using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -12,8 +10,6 @@ using LLMBudgetTracker.Core.Services;
 using LLMBudgetTracker.Core.ViewModels;
 using Microsoft.Win32;
 using Forms = System.Windows.Forms;
-using ContextMenu = System.Windows.Controls.ContextMenu;
-using MenuItem = System.Windows.Controls.MenuItem;
 using MediaColor = System.Windows.Media.Color;
 using WpfPoint = System.Windows.Point;
 
@@ -857,7 +853,14 @@ public partial class FloatingWidgetWindow : Window
 
     private void OnMouseRightButtonUp(object sender, MouseButtonEventArgs e)
     {
-        var menu = new ContextMenu();
+        var menu = AppContextMenuFactory.Create(
+            _viewModel,
+            openOverview: () => _togglePopover(null, GetScreenDipRect()),
+            openDashboard: _openDashboard,
+            refreshNow: _refreshNow,
+            openSettings: _openSettings,
+            quitApp: _quitApp);
+
         menu.Opened += (_, _) =>
         {
             _isContextMenuOpen = true;
@@ -868,192 +871,6 @@ public partial class FloatingWidgetWindow : Window
             _isContextMenuOpen = false;
             ApplyWindowOpacity(animate: true);
         };
-
-        var openItem = new MenuItem { Header = "Open Overview" };
-        openItem.Click += (_, _) => _togglePopover(null, GetScreenDipRect());
-        menu.Items.Add(openItem);
-
-        var dashboardItem = new MenuItem { Header = "Open Dashboard" };
-        dashboardItem.Click += (_, _) => _openDashboard();
-        menu.Items.Add(dashboardItem);
-
-        var refreshItem = new MenuItem { Header = "Refresh Now" };
-        refreshItem.Click += (_, _) => _refreshNow();
-        menu.Items.Add(refreshItem);
-
-        menu.Items.Add(new Separator());
-
-        var dockItem = new MenuItem
-        {
-            Header = "Dock to Taskbar",
-            IsCheckable = true,
-            IsChecked = _viewModel.FloatingWidgetDockedToTaskbar
-        };
-        dockItem.Click += (_, _) => _viewModel.FloatingWidgetDockedToTaskbar = dockItem.IsChecked;
-        menu.Items.Add(dockItem);
-
-        if (IsDocked)
-        {
-            var lockItem = new MenuItem
-            {
-                Header = "Lock Taskbar Position",
-                IsCheckable = true,
-                IsChecked = _viewModel.FloatingWidgetTaskbarLocked
-            };
-            lockItem.Click += (_, _) => _viewModel.FloatingWidgetTaskbarLocked = lockItem.IsChecked;
-            menu.Items.Add(lockItem);
-
-            var autoPosItem = new MenuItem { Header = "Auto-Position on Taskbar" };
-            autoPosItem.Click += (_, _) =>
-            {
-                WindowBoundsPersistence.SaveTaskbarOffsetX(null, _settings);
-                WindowBoundsPersistence.SaveDockedWidgetWidth(null, _settings);
-                _dockController.UpdateCustomPosition(WindowBoundsPersistence.LoadTaskbarMonitor(_settings), null);
-                _dockController.ReconcileNow(forceLayout: true);
-            };
-            menu.Items.Add(autoPosItem);
-
-            var layoutSubmenu = new MenuItem { Header = "Docked Layout" };
-            foreach (var mode in Enum.GetValues<TaskbarWidgetLayoutMode>())
-            {
-                var captured = mode;
-                var mi = new MenuItem
-                {
-                    Header = captured.Label(),
-                    IsCheckable = true,
-                    IsChecked = _viewModel.TaskbarWidgetLayout == captured
-                };
-                mi.Click += (_, _) =>
-                {
-                    WindowBoundsPersistence.SaveDockedWidgetWidth(null, _settings);
-                    _viewModel.TaskbarWidgetLayout = captured;
-                };
-                layoutSubmenu.Items.Add(mi);
-            }
-            menu.Items.Add(layoutSubmenu);
-
-            var styleSubmenu = new MenuItem { Header = "Docked Style" };
-            foreach (var style in Enum.GetValues<DockedWidgetVisualStyle>())
-            {
-                var captured = style;
-                var mi = new MenuItem
-                {
-                    Header = captured.Label(),
-                    IsCheckable = true,
-                    IsChecked = _viewModel.DockedWidgetStyle == captured
-                };
-                mi.Click += (_, _) => _viewModel.DockedWidgetStyle = captured;
-                styleSubmenu.Items.Add(mi);
-            }
-            menu.Items.Add(styleSubmenu);
-        }
-
-        // Quick row toggles for multi-metric widget
-        var metricsSubmenu = new MenuItem { Header = "Visible Metrics" };
-        foreach (var key in FloatingMetricKeys.AllOrdered)
-        {
-            if (key == FloatingMetricKeys.LiteLLM && !_viewModel.IsLiteLLMActive) continue;
-            if (key != FloatingMetricKeys.LiteLLM && !_antigravityViewModel.IsActive) continue;
-
-            var metricKey = key;
-            var mi = new MenuItem
-            {
-                Header = FloatingMetricKeys.DisplayName(metricKey),
-                IsCheckable = true,
-                IsChecked = _viewModel.FloatingWidgetMetrics.Contains(metricKey),
-                StaysOpenOnClick = true
-            };
-            mi.Click += (_, _) =>
-            {
-                if (IsDocked)
-                {
-                    WindowBoundsPersistence.SaveDockedWidgetWidth(null, _settings);
-                }
-
-                _viewModel.SetFloatingWidgetMetricEnabled(metricKey, mi.IsChecked);
-            };
-            metricsSubmenu.Items.Add(mi);
-        }
-
-        if (metricsSubmenu.Items.Count > 1)
-        {
-            menu.Items.Add(metricsSubmenu);
-        }
-
-        if (!IsDocked)
-        {
-            var topmostItem = new MenuItem
-            {
-                Header = "Always on Top",
-                IsCheckable = true,
-                IsChecked = _viewModel.FloatingWidgetTopmost
-            };
-            topmostItem.Click += (_, _) => _viewModel.FloatingWidgetTopmost = topmostItem.IsChecked;
-            menu.Items.Add(topmostItem);
-        }
-
-        if (!UsesNativeTaskbarBlend)
-        {
-            var initialPct = Math.Round(_viewModel.FloatingWidgetOpacity * 100.0);
-            var opacityLabel = new TextBlock
-            {
-                Text = $"Opacity: {initialPct.ToString("F0", CultureInfo.InvariantCulture)}%",
-                FontSize = 12,
-                Margin = new Thickness(0, 0, 0, 4)
-            };
-            var opacitySlider = new Slider
-            {
-                Minimum = 0,
-                Maximum = 100,
-                Value = initialPct,
-                Width = 152,
-                IsMoveToPointEnabled = true
-            };
-            opacitySlider.ValueChanged += (_, args) =>
-            {
-                var pct = Math.Round(args.NewValue);
-                opacityLabel.Text = $"Opacity: {pct.ToString("F0", CultureInfo.InvariantCulture)}%";
-                _viewModel.FloatingWidgetOpacity = pct / 100.0;
-            };
-
-            var sliderPanel = new StackPanel { Margin = new Thickness(6, 4, 6, 4) };
-            sliderPanel.Children.Add(opacityLabel);
-            sliderPanel.Children.Add(opacitySlider);
-
-            menu.Items.Add(new Separator());
-            menu.Items.Add(new MenuItem
-            {
-                Header = sliderPanel,
-                StaysOpenOnClick = true
-            });
-        }
-
-        menu.Items.Add(new Separator());
-
-        if (!IsDocked)
-        {
-            var resetSizeItem = new MenuItem { Header = "Reset Size" };
-            resetSizeItem.Click += (_, _) =>
-            {
-                Width = WindowBoundsPersistence.DefaultFloatingWidgetWidth;
-                Height = WindowBoundsPersistence.DefaultFloatingWidgetHeight;
-                WindowBoundsPersistence.SnapFloatingWidgetToScreenEdges(this);
-                WindowBoundsPersistence.SaveFloatingWidgetPosition(this, _settings);
-            };
-            menu.Items.Add(resetSizeItem);
-        }
-
-        var settingsItem = new MenuItem { Header = "Settings..." };
-        settingsItem.Click += (_, _) => _openSettings();
-        menu.Items.Add(settingsItem);
-
-        var hideItem = new MenuItem { Header = IsDocked ? "Hide Taskbar Widget" : "Hide Floating Widget" };
-        hideItem.Click += (_, _) => _viewModel.FloatingWidgetEnabled = false;
-        menu.Items.Add(hideItem);
-
-        var quitItem = new MenuItem { Header = "Quit App" };
-        quitItem.Click += (_, _) => _quitApp();
-        menu.Items.Add(quitItem);
 
         if (IsDocked)
         {

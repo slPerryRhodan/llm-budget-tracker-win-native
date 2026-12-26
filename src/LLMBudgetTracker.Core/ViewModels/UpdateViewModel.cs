@@ -39,11 +39,9 @@ public sealed class UpdateViewModel : ObservableObject, IDisposable
         IUpdateChecking? checker = null,
         string? currentVersion = null,
         INetworkMonitor? networkMonitor = null,
-        IClipboardService? clipboard = null,
         Func<DateTimeOffset>? now = null,
         IUpdateInstaller? installer = null)
     {
-        _ = clipboard;
         _settings = settings;
         _checker = checker ?? new UpdateChecker();
         _installer = installer;

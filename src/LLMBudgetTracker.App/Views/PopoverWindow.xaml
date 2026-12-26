@@ -2,7 +2,6 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:LLMBudgetTracker.App.Controls"
-        xmlns:lvc="clr-namespace:LiveChartsCore.SkiaSharpView.WPF;assembly=LiveChartsCore.SkiaSharpView.WPF"
         Title="LLM Budget Tracker"
         Width="470"
         MaxHeight="790"
@@ -547,7 +546,7 @@
                                                Opacity="0.65"
                                                VerticalAlignment="Center" />
                                 </DockPanel>
-                                <lvc:CartesianChart x:Name="AgTrendChart" Height="130" TooltipPosition="Top" />
+                                <controls:QuotaTrendChartControl x:Name="AgTrendChart" Height="130" />
                             </StackPanel>
                         </Border>
                     </StackPanel>

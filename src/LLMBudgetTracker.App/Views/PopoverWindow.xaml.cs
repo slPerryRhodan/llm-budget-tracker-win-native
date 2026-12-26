@@ -3,10 +3,6 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using LiveChartsCore;
-using LiveChartsCore.Defaults;
-using LiveChartsCore.SkiaSharpView;
-using LiveChartsCore.SkiaSharpView.Painting;
 using LLMBudgetTracker.App.Controls;
 using LLMBudgetTracker.App.Services;
 using LLMBudgetTracker.Core.Models;
@@ -527,68 +523,35 @@ public partial class PopoverWindow : Window
         }
 
         AgTrendCard.Visibility = Visibility.Visible;
-        var h5Points = new List<DateTimePoint>();
-        var wkPoints = new List<DateTimePoint>();
+        var h5Points = new List<TimePercentPoint>();
+        var wkPoints = new List<TimePercentPoint>();
 
         foreach (var e in entries)
         {
             var localDt = e.CapturedAtUtc.ToLocalTime().DateTime;
             if (e.RemainingFractions.TryGetValue(FloatingMetricKeys.Gemini5h, out var h5))
             {
-                h5Points.Add(new DateTimePoint(localDt, Math.Round(h5 * 100.0, 1)));
+                h5Points.Add(new TimePercentPoint(localDt, Math.Round(h5 * 100.0, 1)));
             }
 
             if (e.RemainingFractions.TryGetValue(FloatingMetricKeys.GeminiWeekly, out var wk))
             {
-                wkPoints.Add(new DateTimePoint(localDt, Math.Round(wk * 100.0, 1)));
+                wkPoints.Add(new TimePercentPoint(localDt, Math.Round(wk * 100.0, 1)));
             }
         }
 
-        var series = new List<ISeries>();
+        var series = new List<QuotaTrendSeries>();
         if (h5Points.Count >= 2)
         {
-            series.Add(new LineSeries<DateTimePoint>
-            {
-                Name = "Gemini 5h",
-                Values = h5Points,
-                Fill = null,
-                GeometrySize = 0,
-                Stroke = new SolidColorPaint(new SKColor(34, 197, 94), 2)
-            });
+            series.Add(new QuotaTrendSeries("Gemini 5h", new SKColor(34, 197, 94), h5Points));
         }
 
         if (wkPoints.Count >= 2)
         {
-            series.Add(new LineSeries<DateTimePoint>
-            {
-                Name = "Gemini Weekly",
-                Values = wkPoints,
-                Fill = null,
-                GeometrySize = 0,
-                Stroke = new SolidColorPaint(new SKColor(139, 92, 246), 2)
-            });
+            series.Add(new QuotaTrendSeries("Gemini Weekly", new SKColor(139, 92, 246), wkPoints));
         }
 
-        AgTrendChart.Series = series;
-        AgTrendChart.XAxes =
-        [
-            new DateTimeAxis(TimeSpan.FromHours(4), d => d.ToString("HH:mm", CultureInfo.InvariantCulture))
-            {
-                TextSize = 10,
-                LabelsPaint = new SolidColorPaint(isDark ? new SKColor(180, 185, 195) : new SKColor(90, 95, 105))
-            }
-        ];
-        AgTrendChart.YAxes =
-        [
-            new Axis
-            {
-                MinLimit = 0,
-                MaxLimit = 100,
-                TextSize = 10,
-                Labeler = v => $"{v:F0}%",
-                LabelsPaint = new SolidColorPaint(isDark ? new SKColor(180, 185, 195) : new SKColor(90, 95, 105))
-            }
-        ];
+        AgTrendChart.Update(series, isDarkTheme: isDark, timeFormat: "HH:mm", showPoints: false, showLegend: false);
     }
 
     private void UpdateUpdateBanner()

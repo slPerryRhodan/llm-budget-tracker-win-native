@@ -13,7 +13,7 @@ public sealed record AntigravityTraySlotState(
     string TooltipTitle,
     string TooltipBody);
 
-public sealed class AntigravityViewModel : ObservableObject
+public sealed class AntigravityViewModel : ObservableObject, IDisposable
 {
     public const string ProviderTitle = "Antigravity / Gemini";
 
@@ -845,5 +845,10 @@ public sealed class AntigravityViewModel : ObservableObject
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
         return items.Count > 0 ? items : null;
+    }
+
+    public void Dispose()
+    {
+        _devMode.PropertyChanged -= OnDevModePropertyChanged;
     }
 }

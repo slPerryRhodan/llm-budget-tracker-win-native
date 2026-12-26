@@ -35,7 +35,7 @@ dotnet run --project src\LLMBudgetTracker.App\LLMBudgetTracker.App.csproj
 
 ## Installer
 
-Build a self-contained single-file publish and compile the per-user Inno Setup 6 installer (`installer\LLMBudgetTracker.iss`), or tag a release (`v*`) to let GitHub Actions build and attach the installer and portable zips automatically.
+Build a self-contained publish (`PublishSingleFile=false`) and compile the per-user Inno Setup 6 installer (`installer\LLMBudgetTracker.iss`), or tag a release (`v*`) to let GitHub Actions build and attach the installer and portable zips automatically.
 
 ## License
 

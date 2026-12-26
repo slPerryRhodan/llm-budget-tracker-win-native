@@ -5,10 +5,7 @@ using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using LiveChartsCore;
-using LiveChartsCore.Defaults;
-using LiveChartsCore.SkiaSharpView;
-using LiveChartsCore.SkiaSharpView.Painting;
+using LLMBudgetTracker.App.Controls;
 using LLMBudgetTracker.App.Services;
 using LLMBudgetTracker.Core.Models;
 using LLMBudgetTracker.Core.Services;
@@ -251,63 +248,51 @@ public partial class DashboardWindow : Window
     {
         var ordered = days.OrderBy(d => d.Date, StringComparer.Ordinal).ToList();
         var labels = ordered.Select(d => d.Date.Length >= 10 ? d.Date[5..] : d.Date).ToArray();
-        var axisPaint = new SolidColorPaint(new SKColor(150, 150, 150));
+        var isDark = ThemeHelper.IsDarkAppTheme(this);
 
-        TokensChart.Series =
-        [
-            new StackedColumnSeries<double>
+        TokensChart.Update(
+            labels: labels,
+            series:
+            [
+                new BarChartSeries(DailyTokenPoint.PromptKind, new SKColor(59, 130, 246), ordered.Select(d => (double)d.Metrics.PromptTokens).ToArray()),
+                new BarChartSeries(DailyTokenPoint.CompletionKind, new SKColor(16, 185, 129), ordered.Select(d => (double)d.Metrics.CompletionTokens).ToArray()),
+                new BarChartSeries(DailyTokenPoint.CacheReadKind, new SKColor(245, 158, 11), ordered.Select(d => (double)d.Metrics.CacheReadInputTokens).ToArray())
+            ],
+            isDarkTheme: isDark,
+            yLabeler: (v, _) => FormatCompact((long)Math.Round(v)),
+            tooltipBuilder: idx =>
             {
-                Name = DailyTokenPoint.PromptKind,
-                Values = ordered.Select(d => (double)d.Metrics.PromptTokens).ToArray(),
-                Fill = new SolidColorPaint(new SKColor(59, 130, 246)),
-                MaxBarWidth = 18
+                var m = ordered[idx].Metrics;
+                var total = (long)m.PromptTokens + m.CompletionTokens + m.CacheReadInputTokens;
+                return $"{labels[idx]}  {FormatCompact(total)} tok";
             },
-            new StackedColumnSeries<double>
-            {
-                Name = DailyTokenPoint.CompletionKind,
-                Values = ordered.Select(d => (double)d.Metrics.CompletionTokens).ToArray(),
-                Fill = new SolidColorPaint(new SKColor(16, 185, 129)),
-                MaxBarWidth = 18
-            },
-            new StackedColumnSeries<double>
-            {
-                Name = DailyTokenPoint.CacheReadKind,
-                Values = ordered.Select(d => (double)d.Metrics.CacheReadInputTokens).ToArray(),
-                Fill = new SolidColorPaint(new SKColor(245, 158, 11)),
-                MaxBarWidth = 18
-            }
-        ];
-
-        TokensChart.XAxes = [new Axis { Labels = labels, LabelsPaint = axisPaint, TextSize = 10 }];
-        TokensChart.YAxes = [new Axis { LabelsPaint = axisPaint, TextSize = 10, MinLimit = 0, Labeler = v => FormatCompact((long)v) }];
+            maxBarWidth: 18f);
     }
 
     private void RenderRequestsChart(IReadOnlyList<DailySpendData> days)
     {
         var points = DashboardStats.DailyRequests(days);
         var labels = points.Select(p => p.Date.Length >= 10 ? p.Date[5..] : p.Date).ToArray();
-        var axisPaint = new SolidColorPaint(new SKColor(150, 150, 150));
+        var isDark = ThemeHelper.IsDarkAppTheme(this);
 
-        RequestsChart.Series =
-        [
-            new StackedColumnSeries<double>
+        RequestsChart.Update(
+            labels: labels,
+            series:
+            [
+                new BarChartSeries("Successful", new SKColor(34, 197, 94), points.Select(p => (double)p.Ok).ToArray()),
+                new BarChartSeries("Failed", new SKColor(239, 68, 68), points.Select(p => (double)p.Failed).ToArray())
+            ],
+            isDarkTheme: isDark,
+            yLabeler: (v, _) => Math.Round(v).ToString("F0", CultureInfo.InvariantCulture),
+            tooltipBuilder: idx =>
             {
-                Name = "Successful",
-                Values = points.Select(p => (double)p.Ok).ToArray(),
-                Fill = new SolidColorPaint(new SKColor(34, 197, 94)),
-                MaxBarWidth = 18
+                var p = points[idx];
+                var total = p.Ok + p.Failed;
+                return p.Failed > 0
+                    ? $"{labels[idx]}  {total.ToString(CultureInfo.InvariantCulture)} req ({p.Failed.ToString(CultureInfo.InvariantCulture)} fail)"
+                    : $"{labels[idx]}  {total.ToString(CultureInfo.InvariantCulture)} req";
             },
-            new StackedColumnSeries<double>
-            {
-                Name = "Failed",
-                Values = points.Select(p => (double)p.Failed).ToArray(),
-                Fill = new SolidColorPaint(new SKColor(239, 68, 68)),
-                MaxBarWidth = 18
-            }
-        ];
-
-        RequestsChart.XAxes = [new Axis { Labels = labels, LabelsPaint = axisPaint, TextSize = 10 }];
-        RequestsChart.YAxes = [new Axis { LabelsPaint = axisPaint, TextSize = 10, MinLimit = 0 }];
+            maxBarWidth: 18f);
     }
 
     private void RenderModelShare(IReadOnlyList<DailySpendData> days, double totalSpend)
@@ -370,29 +355,18 @@ public partial class DashboardWindow : Window
     {
         var weekdays = DashboardStats.WeekdaySpendTotals(days, TimeZoneInfo.Local);
         var maxVal = weekdays.Max(w => w.Spend);
-        var axisPaint = new SolidColorPaint(new SKColor(150, 150, 150));
+        var isDark = ThemeHelper.IsDarkAppTheme(this);
 
-        WeekdayChart.Series =
-        [
-            new ColumnSeries<double>
-            {
-                Name = "Spend",
-                Values = weekdays.Select(w => w.Spend).ToArray(),
-                Fill = new SolidColorPaint(new SKColor(99, 102, 241)),
-                MaxBarWidth = 28
-            }
-        ];
-        WeekdayChart.XAxes = [new Axis { Labels = weekdays.Select(w => w.Label).ToArray(), LabelsPaint = axisPaint, TextSize = 11 }];
-        WeekdayChart.YAxes =
-        [
-            new Axis
-            {
-                LabelsPaint = axisPaint,
-                TextSize = 10,
-                MinLimit = 0,
-                Labeler = v => DashboardFormat.AxisDollars(v, maxVal)
-            }
-        ];
+        WeekdayChart.Update(
+            labels: weekdays.Select(w => w.Label).ToArray(),
+            series:
+            [
+                new BarChartSeries("Spend", new SKColor(99, 102, 241), weekdays.Select(w => w.Spend).ToArray())
+            ],
+            isDarkTheme: isDark,
+            yLabeler: (v, _) => DashboardFormat.AxisDollars(v, maxVal),
+            tooltipBuilder: idx => $"{weekdays[idx].Label}  {DashboardFormat.Dollars(weekdays[idx].Spend)}",
+            maxBarWidth: 28f);
     }
 
     private void RenderDailyCostRows(IReadOnlyList<DailyCostRow> rows)
@@ -569,65 +543,39 @@ public partial class DashboardWindow : Window
         AgChartEmptyText.Visibility = Visibility.Collapsed;
         AgHistoryChart.Visibility = Visibility.Visible;
 
-        var g5h = new List<DateTimePoint>();
-        var gWk = new List<DateTimePoint>();
-        var tp5h = new List<DateTimePoint>();
+        var g5h = new List<TimePercentPoint>();
+        var gWk = new List<TimePercentPoint>();
+        var tp5h = new List<TimePercentPoint>();
         foreach (var entry in _currentAgEntries)
         {
             var localDt = entry.CapturedAtUtc.ToLocalTime().DateTime;
             if (entry.RemainingFractions.TryGetValue(FloatingMetricKeys.Gemini5h, out var v5))
-                g5h.Add(new DateTimePoint(localDt, Math.Round(v5 * 100.0, 1)));
+                g5h.Add(new TimePercentPoint(localDt, Math.Round(v5 * 100.0, 1)));
             if (entry.RemainingFractions.TryGetValue(FloatingMetricKeys.GeminiWeekly, out var vw))
-                gWk.Add(new DateTimePoint(localDt, Math.Round(vw * 100.0, 1)));
+                gWk.Add(new TimePercentPoint(localDt, Math.Round(vw * 100.0, 1)));
             if (entry.RemainingFractions.TryGetValue(FloatingMetricKeys.ThirdParty5h, out var v3) && v3 < 0.999)
-                tp5h.Add(new DateTimePoint(localDt, Math.Round(v3 * 100.0, 1)));
+                tp5h.Add(new TimePercentPoint(localDt, Math.Round(v3 * 100.0, 1)));
         }
 
-        var series = new List<ISeries>();
+        var series = new List<QuotaTrendSeries>();
         if (g5h.Count >= 2)
         {
-            series.Add(new LineSeries<DateTimePoint>
-            {
-                Name = "Gemini 5h",
-                Values = g5h,
-                Fill = null,
-                GeometrySize = 4,
-                Stroke = new SolidColorPaint(new SKColor(34, 197, 94), 2)
-            });
+            series.Add(new QuotaTrendSeries("Gemini 5h", new SKColor(34, 197, 94), g5h));
         }
 
         if (gWk.Count >= 2)
         {
-            series.Add(new LineSeries<DateTimePoint>
-            {
-                Name = "Gemini Weekly",
-                Values = gWk,
-                Fill = null,
-                GeometrySize = 4,
-                Stroke = new SolidColorPaint(new SKColor(139, 92, 246), 2)
-            });
+            series.Add(new QuotaTrendSeries("Gemini Weekly", new SKColor(139, 92, 246), gWk));
         }
 
         if (tp5h.Count >= 2)
         {
-            series.Add(new LineSeries<DateTimePoint>
-            {
-                Name = "Claude/GPT 5h",
-                Values = tp5h,
-                Fill = null,
-                GeometrySize = 4,
-                Stroke = new SolidColorPaint(new SKColor(249, 115, 22), 2)
-            });
+            series.Add(new QuotaTrendSeries("Claude/GPT 5h", new SKColor(249, 115, 22), tp5h));
         }
 
         var isDark = ThemeHelper.IsDarkAppTheme(this);
-        var labelPaint = new SolidColorPaint(isDark ? new SKColor(180, 185, 195) : new SKColor(90, 95, 105));
-        var unit = _agRangeHours <= 24 ? TimeSpan.FromHours(3) : TimeSpan.FromDays(1);
         var fmt = _agRangeHours <= 24 ? "HH:mm" : "MMM d";
-
-        AgHistoryChart.Series = series;
-        AgHistoryChart.XAxes = [new DateTimeAxis(unit, d => d.ToString(fmt, CultureInfo.InvariantCulture)) { TextSize = 10, LabelsPaint = labelPaint }];
-        AgHistoryChart.YAxes = [new Axis { MinLimit = 0, MaxLimit = 100, TextSize = 10, Labeler = v => $"{v:F0}%", LabelsPaint = labelPaint }];
+        AgHistoryChart.Update(series, isDarkTheme: isDark, timeFormat: fmt, showPoints: true, showLegend: true);
     }
 
     private void RenderAntigravityModels()

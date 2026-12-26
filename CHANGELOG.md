@@ -4,6 +4,20 @@ All notable changes to **LLM Budget Tracker (Windows)** are documented in this f
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.7] - 2026-12-26
+
+### Changed
+
+* **Replaced `LiveChartsCore` Pre-Release Dependency with Native SkiaSharp Charts**
+  * Added reusable `BarChartControl` (stacked/single-series bar charts with legends and hover pills) and `QuotaTrendChartControl` (0–100% multi-series time trend charts with hover inspection) under `src/LLMBudgetTracker.App/Controls/`.
+  * Replaced all `LiveChartsCore.SkiaSharpView.WPF` charts in `PopoverWindow` and `DashboardWindow`, switched directly to `SkiaSharp.Views.WPF 3.116.1`, and removed the pre-release RC dependency.
+* **Extracted `ShellPreferencesViewModel`**
+  * Extracted shared shell, tray, floating/docked widget, and provider-tab preferences out of `BudgetViewModel` into a dedicated `ShellPreferencesViewModel` (`BudgetViewModel.Shell`) while preserving full property forwarding compatibility.
+* **Global Unhandled Exception Crash Logging**
+  * Added `CrashLogger` (`%LOCALAPPDATA%\LLMBudgetTracker\crash.log` with `ResponseSanitizer` redaction and 256 KB rotation) wired to `DispatcherUnhandledException`, `AppDomain.CurrentDomain.UnhandledException`, and `TaskScheduler.UnobservedTaskException` in `App.xaml.cs`.
+* **Cleanup & Documentation Sync**
+  * Implemented `IDisposable` on `AntigravityViewModel` (disposed on exit), removed the dead rate-limit delay branch in `BudgetViewModel.WithRetryAsync`, removed the unused `clipboard` parameter from `UpdateViewModel`, and updated `AGENTS.md` and `README.md` to reflect the current stack and packaging.
+
 ## [0.2.6] - 2026-12-26
 
 ### Security

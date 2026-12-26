@@ -8,6 +8,7 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <RootNamespace>LLMBudgetTracker.App</RootNamespace>
     <AssemblyName>LLMBudgetTracker</AssemblyName>
+    <!-- SkiaSharp.Views.WPF transitively references net4x OpenTK packages -->
     <NoWarn>$(NoWarn);NU1701</NoWarn>
     <ApplicationIcon Condition="Exists('Assets\AppIcon.ico')">Assets\AppIcon.ico</ApplicationIcon>
   </PropertyGroup>
@@ -18,7 +19,7 @@
 
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
-    <PackageReference Include="LiveChartsCore.SkiaSharpView.WPF" Version="2.0.0-rc5.4" NoWarn="NU1701" />
+    <PackageReference Include="SkiaSharp.Views.WPF" Version="3.116.1" NoWarn="NU1701" />
   </ItemGroup>
 
   <ItemGroup Condition="Exists('Assets\AppIcon.ico')">

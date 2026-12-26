@@ -18,22 +18,8 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
 
     private string _endpointUrl;
     private int _updateIntervalMinutes;
-    private MenuBarDisplayMode _displayMode;
-    private MenuBarIconStyle _iconStyle;
-    private MenuBarLinePosition _linePosition;
     private bool _dailyActivityEnabled;
-    private bool _showRemaining;
-    private bool _floatingWidgetEnabled;
-    private bool _floatingWidgetTopmost;
-    private double _floatingWidgetOpacity;
-    private bool _floatingWidgetDockedToTaskbar;
-    private bool _floatingWidgetTaskbarLocked;
-    private TaskbarWidgetLayoutMode _taskbarWidgetLayout;
-    private DockedWidgetVisualStyle _dockedWidgetStyle;
-    private bool _hideSystemTrayIcons;
     private bool _liteLLMEnabled;
-    private ProviderKind _activeProviderTab;
-    private IReadOnlySet<string> _floatingWidgetMetrics;
     private Func<CancellationToken, Task>? _secondaryRefreshCallback;
 
     private BudgetInfo? _budgetInfo;
@@ -56,6 +42,7 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
 
     public DevModeSettings DevMode { get; }
     public RequestLogger RequestLogger { get; }
+    public ShellPreferencesViewModel Shell { get; }
 
     public BudgetViewModel(
         ISettingsStore settings,
@@ -84,26 +71,14 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
         DevMode = new DevModeSettings(_settings);
         DevMode.PropertyChanged += OnDevModePropertyChanged;
         RequestLogger = new RequestLogger(_encryptedStore, () => _now().ToUniversalTime());
+        Shell = new ShellPreferencesViewModel(_settings);
+        Shell.PropertyChanged += OnShellPropertyChanged;
 
         _endpointUrl = _settings.GetString(StorageKeys.App.EndpointUrl) ?? "";
         var storedInterval = _settings.GetInt(StorageKeys.App.UpdateIntervalMinutes) ?? 0;
         _updateIntervalMinutes = storedInterval > 0 ? storedInterval : 15;
-        _displayMode = MenuBarDisplayModeExtensions.ParseDisplayMode(_settings.GetString(StorageKeys.App.DisplayMode));
-        _iconStyle = MenuBarIconStyleExtensions.Load(_settings);
-        _linePosition = MenuBarLinePositionExtensions.Load(_settings);
         _dailyActivityEnabled = _settings.GetBool(StorageKeys.App.DailyActivityEnabled) ?? false;
-        _showRemaining = StorageKeys.LoadShowRemaining(_settings);
-        _floatingWidgetEnabled = _settings.GetBool(StorageKeys.App.FloatingWidgetEnabled) ?? false;
-        _floatingWidgetTopmost = _settings.GetBool(StorageKeys.App.FloatingWidgetTopmost) ?? true;
-        _floatingWidgetOpacity = Math.Clamp(_settings.GetDouble(StorageKeys.App.FloatingWidgetOpacity) ?? 0.80, 0.0, 1.0);
-        _floatingWidgetDockedToTaskbar = _settings.GetBool(StorageKeys.App.FloatingWidgetDockedToTaskbar) ?? false;
-        _floatingWidgetTaskbarLocked = _settings.GetBool(StorageKeys.App.FloatingWidgetTaskbarLocked) ?? false;
-        _taskbarWidgetLayout = TaskbarWidgetLayoutModeExtensions.Load(_settings);
-        _dockedWidgetStyle = DockedWidgetVisualStyleExtensions.Load(_settings);
-        _hideSystemTrayIcons = _settings.GetBool(StorageKeys.App.HideSystemTrayIcons) ?? false;
         _liteLLMEnabled = _settings.GetBool(StorageKeys.App.LiteLLMEnabled) ?? true;
-        _activeProviderTab = ProviderKindExtensions.Parse(_settings.GetString(StorageKeys.App.ActiveProviderTab));
-        _floatingWidgetMetrics = ParseFloatingMetrics(_settings.GetString(StorageKeys.App.FloatingWidgetMetrics));
 
         if (_dailyActivityEnabled && !DevMode.IsEnabled)
         {
@@ -165,39 +140,20 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
 
     public MenuBarDisplayMode DisplayMode
     {
-        get => _displayMode;
-        set
-        {
-            if (SetProperty(ref _displayMode, value))
-            {
-                _settings.SetString(StorageKeys.App.DisplayMode, value.ToStorageValue());
-                NotifyDisplayComputedProperties();
-            }
-        }
+        get => Shell.DisplayMode;
+        set => Shell.DisplayMode = value;
     }
 
     public MenuBarIconStyle IconStyle
     {
-        get => _iconStyle;
-        set
-        {
-            if (SetProperty(ref _iconStyle, value))
-            {
-                value.Save(_settings);
-            }
-        }
+        get => Shell.IconStyle;
+        set => Shell.IconStyle = value;
     }
 
     public MenuBarLinePosition LinePosition
     {
-        get => _linePosition;
-        set
-        {
-            if (SetProperty(ref _linePosition, value))
-            {
-                value.Save(_settings);
-            }
-        }
+        get => Shell.LinePosition;
+        set => Shell.LinePosition = value;
     }
 
     public bool DailyActivityEnabled
@@ -214,128 +170,71 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
 
     public bool ShowRemaining
     {
-        get => _showRemaining;
-        set
-        {
-            if (SetProperty(ref _showRemaining, value))
-            {
-                StorageKeys.SaveShowRemaining(value, _settings);
-                NotifyDisplayComputedProperties();
-            }
-        }
+        get => Shell.ShowRemaining;
+        set => Shell.ShowRemaining = value;
     }
 
     public bool FloatingWidgetEnabled
     {
-        get => _floatingWidgetEnabled;
-        set
-        {
-            if (SetProperty(ref _floatingWidgetEnabled, value))
-            {
-                _settings.SetBool(StorageKeys.App.FloatingWidgetEnabled, value);
-            }
-        }
+        get => Shell.FloatingWidgetEnabled;
+        set => Shell.FloatingWidgetEnabled = value;
     }
 
     public bool FloatingWidgetTopmost
     {
-        get => _floatingWidgetTopmost;
-        set
-        {
-            if (SetProperty(ref _floatingWidgetTopmost, value))
-            {
-                _settings.SetBool(StorageKeys.App.FloatingWidgetTopmost, value);
-            }
-        }
+        get => Shell.FloatingWidgetTopmost;
+        set => Shell.FloatingWidgetTopmost = value;
     }
 
     public double FloatingWidgetOpacity
     {
-        get => _floatingWidgetOpacity;
-        set
-        {
-            var clamped = Math.Clamp(value, 0.0, 1.0);
-            if (SetProperty(ref _floatingWidgetOpacity, clamped))
-            {
-                _settings.SetDouble(StorageKeys.App.FloatingWidgetOpacity, clamped);
-            }
-        }
+        get => Shell.FloatingWidgetOpacity;
+        set => Shell.FloatingWidgetOpacity = value;
     }
 
     public bool FloatingWidgetDockedToTaskbar
     {
-        get => _floatingWidgetDockedToTaskbar;
-        set
-        {
-            if (SetProperty(ref _floatingWidgetDockedToTaskbar, value))
-            {
-                _settings.SetBool(StorageKeys.App.FloatingWidgetDockedToTaskbar, value);
-                if (value && !_floatingWidgetEnabled)
-                {
-                    FloatingWidgetEnabled = true;
-                }
-            }
-        }
+        get => Shell.FloatingWidgetDockedToTaskbar;
+        set => Shell.FloatingWidgetDockedToTaskbar = value;
     }
 
     public bool FloatingWidgetTaskbarLocked
     {
-        get => _floatingWidgetTaskbarLocked;
-        set
-        {
-            if (SetProperty(ref _floatingWidgetTaskbarLocked, value))
-            {
-                _settings.SetBool(StorageKeys.App.FloatingWidgetTaskbarLocked, value);
-            }
-        }
+        get => Shell.FloatingWidgetTaskbarLocked;
+        set => Shell.FloatingWidgetTaskbarLocked = value;
     }
 
     public TaskbarWidgetLayoutMode TaskbarWidgetLayout
     {
-        get => _taskbarWidgetLayout;
-        set
-        {
-            if (SetProperty(ref _taskbarWidgetLayout, value))
-            {
-                value.Save(_settings);
-            }
-        }
+        get => Shell.TaskbarWidgetLayout;
+        set => Shell.TaskbarWidgetLayout = value;
     }
 
     public DockedWidgetVisualStyle DockedWidgetStyle
     {
-        get => _dockedWidgetStyle;
-        set
-        {
-            if (SetProperty(ref _dockedWidgetStyle, value))
-            {
-                value.Save(_settings);
-            }
-        }
+        get => Shell.DockedWidgetStyle;
+        set => Shell.DockedWidgetStyle = value;
     }
 
     public bool HideSystemTrayIcons
     {
-        get => _hideSystemTrayIcons;
-        set
-        {
-            if (SetProperty(ref _hideSystemTrayIcons, value))
-            {
-                _settings.SetBool(StorageKeys.App.HideSystemTrayIcons, value);
-                OnPropertyChanged(nameof(ShowProviderTrayIcons));
-            }
-        }
+        get => Shell.HideSystemTrayIcons;
+        set => Shell.HideSystemTrayIcons = value;
     }
 
     public bool ShowProviderTrayIcons
     {
-        get => !_hideSystemTrayIcons;
-        set => HideSystemTrayIcons = !value;
+        get => Shell.ShowProviderTrayIcons;
+        set => Shell.ShowProviderTrayIcons = value;
     }
 
-    public event Action? TaskbarAutoPositionRequested;
+    public event Action? TaskbarAutoPositionRequested
+    {
+        add => Shell.TaskbarAutoPositionRequested += value;
+        remove => Shell.TaskbarAutoPositionRequested -= value;
+    }
 
-    public void RequestTaskbarAutoPosition() => TaskbarAutoPositionRequested?.Invoke();
+    public void RequestTaskbarAutoPosition() => Shell.RequestTaskbarAutoPosition();
 
     public bool LiteLLMEnabled
     {
@@ -357,34 +256,14 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
 
     public ProviderKind ActiveProviderTab
     {
-        get => _activeProviderTab;
-        set
-        {
-            if (SetProperty(ref _activeProviderTab, value))
-            {
-                _settings.SetString(StorageKeys.App.ActiveProviderTab, value.ToStorageValue());
-            }
-        }
+        get => Shell.ActiveProviderTab;
+        set => Shell.ActiveProviderTab = value;
     }
 
-    public IReadOnlySet<string> FloatingWidgetMetrics => _floatingWidgetMetrics;
+    public IReadOnlySet<string> FloatingWidgetMetrics => Shell.FloatingWidgetMetrics;
 
-    public void SetFloatingWidgetMetricEnabled(string metricKey, bool enabled)
-    {
-        var updated = new HashSet<string>(_floatingWidgetMetrics, StringComparer.OrdinalIgnoreCase);
-        if (enabled)
-        {
-            updated.Add(metricKey);
-        }
-        else
-        {
-            updated.Remove(metricKey);
-        }
-
-        _floatingWidgetMetrics = updated;
-        _settings.SetString(StorageKeys.App.FloatingWidgetMetrics, string.Join(",", updated.OrderBy(k => k, StringComparer.Ordinal)));
-        OnPropertyChanged(nameof(FloatingWidgetMetrics));
-    }
+    public void SetFloatingWidgetMetricEnabled(string metricKey, bool enabled) =>
+        Shell.SetFloatingWidgetMetricEnabled(metricKey, enabled);
 
     public void AttachSecondaryRefresh(Func<CancellationToken, Task> refreshCallback)
     {
@@ -404,7 +283,7 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
 
     public FloatingWidgetRow? GetLiteLLMFloatingRow()
     {
-        if (!IsLiteLLMActive || !_floatingWidgetMetrics.Contains(FloatingMetricKeys.LiteLLM))
+        if (!IsLiteLLMActive || !Shell.FloatingWidgetMetrics.Contains(FloatingMetricKeys.LiteLLM))
         {
             return null;
         }
@@ -419,19 +298,6 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
             IsError: tray.IsError,
             HasProgress: tray.HasProgress,
             Provider: ProviderKind.LiteLLM);
-    }
-
-    private static IReadOnlySet<string> ParseFloatingMetrics(string? raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw))
-        {
-            return new HashSet<string>(
-                [FloatingMetricKeys.LiteLLM, FloatingMetricKeys.Gemini5h, FloatingMetricKeys.GeminiWeekly],
-                StringComparer.OrdinalIgnoreCase);
-        }
-
-        var items = raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        return new HashSet<string>(items, StringComparer.OrdinalIgnoreCase);
     }
 
     // MARK: - State
@@ -1278,10 +1144,7 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
 
             if (attempt < attempts - 1)
             {
-                var delay = (lastError as ApiException)?.IsRateLimited == true
-                    ? TimeSpan.FromSeconds(30)
-                    : TimeSpan.FromSeconds(2);
-                await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
+                await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false);
             }
         }
 
@@ -1382,6 +1245,19 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(SafeSpendLine));
     }
 
+    private void OnShellPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (!string.IsNullOrEmpty(e.PropertyName))
+        {
+            OnPropertyChanged(e.PropertyName);
+        }
+
+        if (e.PropertyName is nameof(ShellPreferencesViewModel.DisplayMode) or nameof(ShellPreferencesViewModel.ShowRemaining))
+        {
+            NotifyDisplayComputedProperties();
+        }
+    }
+
     private void OnDevModePropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(DevModeSettings.IsEnabled))
@@ -1402,6 +1278,7 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
             _timerCts = null;
         }
 
+        Shell.PropertyChanged -= OnShellPropertyChanged;
         DevMode.PropertyChanged -= OnDevModePropertyChanged;
         _networkMonitor.BecameReachable -= OnBecameReachable;
         _networkMonitor.BecameUnreachable -= OnBecameUnreachable;

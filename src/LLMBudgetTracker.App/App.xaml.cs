@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Threading;
 using LLMBudgetTracker.App.Services;
 using LLMBudgetTracker.Core.Services;
 using LLMBudgetTracker.Core.ViewModels;
@@ -21,6 +22,10 @@ public partial class App : System.Windows.Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        DispatcherUnhandledException += OnDispatcherUnhandledException;
+        AppDomain.CurrentDomain.UnhandledException += OnDomainUnhandledException;
+        TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
 
         var isRelaunch = e.Args.Any(a => string.Equals(a, "--relaunch", StringComparison.OrdinalIgnoreCase));
         if (!TryAcquireSingleInstanceMutex(waitForPrevious: isRelaunch))
@@ -77,7 +82,6 @@ public partial class App : System.Windows.Application
             checker: new UpdateChecker(),
             currentVersion: UpdateChecker.AppVersion,
             networkMonitor: _networkMonitor,
-            clipboard: clipboard,
             installer: _updateInstaller);
 
         _trayController = new TrayController(
@@ -97,14 +101,31 @@ public partial class App : System.Windows.Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        DispatcherUnhandledException -= OnDispatcherUnhandledException;
+        AppDomain.CurrentDomain.UnhandledException -= OnDomainUnhandledException;
+        TaskScheduler.UnobservedTaskException -= OnUnobservedTaskException;
+
         _trayController?.Dispose();
         _updateViewModel?.Dispose();
         _updateInstaller?.Dispose();
+        _antigravityViewModel?.Dispose();
         _budgetViewModel?.Dispose();
         _networkMonitor?.Dispose();
         _settingsStore?.Dispose();
         ReleaseSingleInstanceMutex();
         base.OnExit(e);
+    }
+
+    private static void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e) =>
+        CrashLogger.Log("DispatcherUnhandledException", e.Exception);
+
+    private static void OnDomainUnhandledException(object sender, UnhandledExceptionEventArgs e) =>
+        CrashLogger.Log("AppDomain.UnhandledException", e.ExceptionObject as Exception);
+
+    private static void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs e)
+    {
+        CrashLogger.Log("TaskScheduler.UnobservedTaskException", e.Exception);
+        e.SetObserved();
     }
 
     private bool TryAcquireSingleInstanceMutex(bool waitForPrevious)

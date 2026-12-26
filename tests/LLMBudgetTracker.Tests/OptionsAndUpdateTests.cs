@@ -92,32 +92,33 @@ public sealed class OptionsAndUpdateTests
         Assert.NotNull(info.InstallerDownloadUrl);
         Assert.NotNull(info.ChecksumsDownloadUrl);
 
-        // ARM64 architecture selects the matching -arm64.exe installer when available
+        // ARM64 installer uses distinct LLMBudgetTracker-ARM64-Setup- prefix so legacy v0.2.2 x64 updaters
+        // (which match the first LLMBudgetTracker-Setup-*.exe alphabetically) never pick ARM64 by mistake.
         const string multiArchJson = """
         {
-          "tag_name": "v0.2.8",
+          "tag_name": "v0.2.9",
           "published_at": "2026-12-26T00:00:00Z",
-          "html_url": "https://github.com/slPerryRhodan/llm-budget-tracker-win-native/releases/tag/v0.2.8",
+          "html_url": "https://github.com/slPerryRhodan/llm-budget-tracker-win-native/releases/tag/v0.2.9",
           "assets": [
             {
-              "name": "LLMBudgetTracker-Setup-0.2.8.exe",
-              "browser_download_url": "https://github.com/slPerryRhodan/llm-budget-tracker-win-native/releases/download/v0.2.8/LLMBudgetTracker-Setup-0.2.8.exe"
+              "name": "LLMBudgetTracker-ARM64-Setup-0.2.9.exe",
+              "browser_download_url": "https://github.com/slPerryRhodan/llm-budget-tracker-win-native/releases/download/v0.2.9/LLMBudgetTracker-ARM64-Setup-0.2.9.exe"
             },
             {
-              "name": "LLMBudgetTracker-Setup-0.2.8-arm64.exe",
-              "browser_download_url": "https://github.com/slPerryRhodan/llm-budget-tracker-win-native/releases/download/v0.2.8/LLMBudgetTracker-Setup-0.2.8-arm64.exe"
+              "name": "LLMBudgetTracker-Setup-0.2.9.exe",
+              "browser_download_url": "https://github.com/slPerryRhodan/llm-budget-tracker-win-native/releases/download/v0.2.9/LLMBudgetTracker-Setup-0.2.9.exe"
             },
             {
               "name": "SHA256SUMS.txt",
-              "browser_download_url": "https://github.com/slPerryRhodan/llm-budget-tracker-win-native/releases/download/v0.2.8/SHA256SUMS.txt"
+              "browser_download_url": "https://github.com/slPerryRhodan/llm-budget-tracker-win-native/releases/download/v0.2.9/SHA256SUMS.txt"
             }
           ]
         }
         """;
         var x64Info = UpdateChecker.DecodeRelease(Encoding.UTF8.GetBytes(multiArchJson), System.Runtime.InteropServices.Architecture.X64);
         var arm64Info = UpdateChecker.DecodeRelease(Encoding.UTF8.GetBytes(multiArchJson), System.Runtime.InteropServices.Architecture.Arm64);
-        Assert.Equal("LLMBudgetTracker-Setup-0.2.8.exe", x64Info.InstallerAssetName);
-        Assert.Equal("LLMBudgetTracker-Setup-0.2.8-arm64.exe", arm64Info.InstallerAssetName);
+        Assert.Equal("LLMBudgetTracker-Setup-0.2.9.exe", x64Info.InstallerAssetName);
+        Assert.Equal("LLMBudgetTracker-ARM64-Setup-0.2.9.exe", arm64Info.InstallerAssetName);
 
         // Untrusted HTTP asset URL must be stripped
         const string badJson = """

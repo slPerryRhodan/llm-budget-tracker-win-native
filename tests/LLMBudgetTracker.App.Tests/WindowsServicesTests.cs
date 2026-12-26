@@ -184,17 +184,19 @@ public sealed class WindowsServicesTests
     [Fact]
     public async Task WindowsUpdateInstaller_RejectsChecksumMismatchAndUntrustedRedirectsAndMatchesArch()
     {
-        Assert.True(WindowsUpdateInstaller.IsMatchingInstallerForArchitecture("LLMBudgetTracker-Setup-0.2.8.exe", Architecture.X64));
+        Assert.True(WindowsUpdateInstaller.IsMatchingInstallerForArchitecture("LLMBudgetTracker-Setup-0.2.9.exe", Architecture.X64));
+        Assert.False(WindowsUpdateInstaller.IsMatchingInstallerForArchitecture("LLMBudgetTracker-ARM64-Setup-0.2.9.exe", Architecture.X64));
         Assert.False(WindowsUpdateInstaller.IsMatchingInstallerForArchitecture("LLMBudgetTracker-Setup-0.2.8-arm64.exe", Architecture.X64));
+        Assert.True(WindowsUpdateInstaller.IsMatchingInstallerForArchitecture("LLMBudgetTracker-ARM64-Setup-0.2.9.exe", Architecture.Arm64));
         Assert.True(WindowsUpdateInstaller.IsMatchingInstallerForArchitecture("LLMBudgetTracker-Setup-0.2.8-arm64.exe", Architecture.Arm64));
-        Assert.False(WindowsUpdateInstaller.IsMatchingInstallerForArchitecture("LLMBudgetTracker-Setup-0.2.8.exe", Architecture.Arm64));
+        Assert.False(WindowsUpdateInstaller.IsMatchingInstallerForArchitecture("LLMBudgetTracker-Setup-0.2.9.exe", Architecture.Arm64));
 
         var dir = CreateTempDir();
         try
         {
             var archAsset = RuntimeInformation.ProcessArchitecture == Architecture.Arm64
-                ? "LLMBudgetTracker-Setup-0.2.8-arm64.exe"
-                : "LLMBudgetTracker-Setup-0.2.8.exe";
+                ? "LLMBudgetTracker-ARM64-Setup-0.2.9.exe"
+                : "LLMBudgetTracker-Setup-0.2.9.exe";
 
             var lifecycle = new DummyLifecycleService();
 

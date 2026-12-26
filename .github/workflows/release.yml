@@ -80,7 +80,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Copy-Item "installer\Output\LLMBudgetTracker-Setup-${{ steps.ver.outputs.version }}.exe" dist\
-          Copy-Item "installer\Output\LLMBudgetTracker-Setup-${{ steps.ver.outputs.version }}-arm64.exe" dist\
+          Copy-Item "installer\Output\LLMBudgetTracker-ARM64-Setup-${{ steps.ver.outputs.version }}.exe" dist\
           Compress-Archive -Path publish\win-x64\* -DestinationPath "dist\LLMBudgetTracker-${{ steps.ver.outputs.version }}-win-x64-portable.zip"
           Compress-Archive -Path publish\win-arm64\* -DestinationPath "dist\LLMBudgetTracker-${{ steps.ver.outputs.version }}-win-arm64-portable.zip"
           Get-ChildItem dist\* | ForEach-Object {

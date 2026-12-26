@@ -4,6 +4,15 @@ All notable changes to **LLM Budget Tracker (Windows)** are documented in this f
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.9] - 2026-12-26
+
+### Fixed
+
+* **x64 Self-Update Compatibility from `v0.2.2` (`installer`, `release.yml`, `UpdateChecker`)**
+  * Renamed the Windows ARM64 installer asset from `LLMBudgetTracker-Setup-<version>-arm64.exe` to `LLMBudgetTracker-ARM64-Setup-<version>.exe`. Because `-` sorts before `.` in ASCII, GitHub Releases previously returned the ARM64 installer ahead of the x64 installer, causing `v0.2.2`'s updater (which matched the first `LLMBudgetTracker-Setup-*.exe` asset) to download and install the ARM64 build on x64 PCs.
+  * Added `ArchitecturesAllowed` (`x64compatible` / `arm64`) to `installer/LLMBudgetTracker.iss` so Inno Setup strictly refuses to install an ARM64 package on an x64 system.
+  * Updated `UpdateChecker` and `WindowsUpdateInstaller` to match `LLMBudgetTracker-ARM64-Setup-*.exe` on ARM64 and `LLMBudgetTracker-Setup-*.exe` on x64.
+
 ## [0.2.8] - 2026-12-26
 
 ### Added

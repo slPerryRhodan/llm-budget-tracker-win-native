@@ -206,17 +206,19 @@ public sealed class UpdateChecker : IUpdateChecking, IDisposable
 
     public static bool IsInstallerAssetForArchitecture(string assetName, Architecture architecture)
     {
-        if (!assetName.StartsWith("LLMBudgetTracker-Setup-", StringComparison.OrdinalIgnoreCase) ||
-            !assetName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        if (!assetName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
 
-        var isArm64Asset = assetName.EndsWith("-arm64.exe", StringComparison.OrdinalIgnoreCase);
+        var isLegacyPrefix = assetName.StartsWith("LLMBudgetTracker-Setup-", StringComparison.OrdinalIgnoreCase);
+        var isArm64Prefix = assetName.StartsWith("LLMBudgetTracker-ARM64-Setup-", StringComparison.OrdinalIgnoreCase);
+        var isArm64Suffix = isLegacyPrefix && assetName.EndsWith("-arm64.exe", StringComparison.OrdinalIgnoreCase);
+
         return architecture switch
         {
-            Architecture.Arm64 => isArm64Asset,
-            Architecture.X64 => !isArm64Asset,
+            Architecture.Arm64 => isArm64Prefix || isArm64Suffix,
+            Architecture.X64 => isLegacyPrefix && !isArm64Suffix,
             _ => false
         };
     }

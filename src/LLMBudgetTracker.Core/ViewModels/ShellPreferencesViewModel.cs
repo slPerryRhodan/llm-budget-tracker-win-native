@@ -23,7 +23,6 @@ public sealed class ShellPreferencesViewModel : ObservableObject
     private bool _floatingWidgetTaskbarLocked;
     private TaskbarWidgetLayoutMode _taskbarWidgetLayout;
     private DockedWidgetVisualStyle _dockedWidgetStyle;
-    private bool _hideSystemTrayIcons;
     private ProviderKind _activeProviderTab;
     private IReadOnlySet<string> _floatingWidgetMetrics;
 
@@ -41,7 +40,6 @@ public sealed class ShellPreferencesViewModel : ObservableObject
         _floatingWidgetTaskbarLocked = _settings.GetBool(StorageKeys.App.FloatingWidgetTaskbarLocked) ?? false;
         _taskbarWidgetLayout = TaskbarWidgetLayoutModeExtensions.Load(_settings);
         _dockedWidgetStyle = DockedWidgetVisualStyleExtensions.Load(_settings);
-        _hideSystemTrayIcons = _settings.GetBool(StorageKeys.App.HideSystemTrayIcons) ?? false;
         _activeProviderTab = ProviderKindExtensions.Parse(_settings.GetString(StorageKeys.App.ActiveProviderTab));
         _floatingWidgetMetrics = ParseFloatingMetrics(_settings.GetString(StorageKeys.App.FloatingWidgetMetrics));
     }
@@ -185,25 +183,6 @@ public sealed class ShellPreferencesViewModel : ObservableObject
                 value.Save(_settings);
             }
         }
-    }
-
-    public bool HideSystemTrayIcons
-    {
-        get => _hideSystemTrayIcons;
-        set
-        {
-            if (SetProperty(ref _hideSystemTrayIcons, value))
-            {
-                _settings.SetBool(StorageKeys.App.HideSystemTrayIcons, value);
-                OnPropertyChanged(nameof(ShowProviderTrayIcons));
-            }
-        }
-    }
-
-    public bool ShowProviderTrayIcons
-    {
-        get => !_hideSystemTrayIcons;
-        set => HideSystemTrayIcons = !value;
     }
 
     public ProviderKind ActiveProviderTab

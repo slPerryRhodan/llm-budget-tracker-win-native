@@ -82,7 +82,7 @@ public sealed class AntigravityViewModelAndNotificationsTests
     }
 
     [Fact]
-    public async Task AntigravityViewModel_SupportsTrayModesFloatingRowsModelsAndDevMode()
+    public async Task AntigravityViewModel_SupportsFloatingRowsModelsAndDevMode()
     {
         var now = new DateTimeOffset(2026, 12, 20, 20, 45, 0, TimeSpan.Zero);
         var settings = new InMemorySettingsStore();
@@ -114,27 +114,11 @@ public sealed class AntigravityViewModelAndNotificationsTests
         Assert.Equal(0, cli.ModelsCalls); // On-demand only!
         Assert.Single(vm.History);
 
-        // Auto most-constrained single tray slot
-        var autoSlots = vm.GetTraySlots(showRemaining: true, includeBadge: true);
-        Assert.Single(autoSlots);
-        Assert.Equal("gemini-weekly", autoSlots[0].BucketId);
-        Assert.Equal("G", autoSlots[0].BadgeText);
-
-        // Pinned bucket mode
-        vm.TrayMode = AntigravityTrayMode.SinglePinnedBucket;
-        vm.PinnedBucketId = FloatingMetricKeys.Gemini5h;
-        var pinnedSlots = vm.GetTraySlots(showRemaining: true, includeBadge: true);
-        Assert.Single(pinnedSlots);
-        Assert.Equal("gemini-5h", pinnedSlots[0].BucketId);
-        Assert.Equal("5h", pinnedSlots[0].BadgeText);
-
-        // Separate icon per metric mode
-        vm.TrayMode = AntigravityTrayMode.SeparateIconPerMetric;
-        vm.ExtraTrayBuckets = [FloatingMetricKeys.Gemini5h, FloatingMetricKeys.GeminiWeekly];
-        var splitSlots = vm.GetTraySlots(showRemaining: true, includeBadge: true);
-        Assert.Equal(2, splitSlots.Count);
-        Assert.Equal("5h", splitSlots[0].BadgeText);
-        Assert.Equal("W", splitSlots[1].BadgeText);
+        // Most constrained bucket & tooltip body
+        Assert.Equal("gemini-weekly", vm.Snapshot!.MostConstrainedBucket()!.Id);
+        var tooltip = vm.BuildTooltipBody(focusBucketId: null, showRemaining: true);
+        Assert.Contains("Gemini Neon (High)", tooltip);
+        Assert.Contains("Gemini Models", tooltip);
 
         // Floating widget rows filtered to enabled metrics
         var enabledSet = new HashSet<string>([FloatingMetricKeys.Gemini5h, FloatingMetricKeys.GeminiWeekly]);
@@ -158,7 +142,7 @@ public sealed class AntigravityViewModelAndNotificationsTests
     }
 
     [Fact]
-    public void AntigravityViewModel_IsActiveGatesTrayAndWidgetOnCliOrDevMode()
+    public void AntigravityViewModel_IsActiveGatesWidgetOnCliOrDevMode()
     {
         var now = new DateTimeOffset(2026, 4, 17, 12, 0, 0, TimeSpan.Zero);
         var settings = new InMemorySettingsStore();
@@ -172,11 +156,10 @@ public sealed class AntigravityViewModelAndNotificationsTests
         Assert.False(vm.IsEnabled);
         Assert.False(vm.IsActive);
 
-        // Even when manually enabled, missing CLI means inactive and no tray/widget outputs.
+        // Even when manually enabled, missing CLI means inactive and no widget outputs.
         vm.IsEnabled = true;
         Assert.False(vm.IsConfigured);
         Assert.False(vm.IsActive);
-        Assert.Empty(vm.GetTraySlots(showRemaining: true, includeBadge: true));
         Assert.Empty(vm.GetFloatingWidgetRows(new HashSet<string>([FloatingMetricKeys.Gemini5h]), showRemaining: true));
 
         // Detecting the CLI activates it immediately.
@@ -184,14 +167,12 @@ public sealed class AntigravityViewModelAndNotificationsTests
         vm.RefreshCliDetection();
         Assert.True(vm.IsConfigured);
         Assert.True(vm.IsActive);
-        Assert.Single(vm.GetTraySlots(showRemaining: true, includeBadge: true));
         Assert.Single(vm.GetFloatingWidgetRows(new HashSet<string>([FloatingMetricKeys.Gemini5h]), showRemaining: true));
 
         // Disabling deactivates even when CLI is detected.
         vm.IsEnabled = false;
         Assert.True(vm.IsConfigured);
         Assert.False(vm.IsActive);
-        Assert.Empty(vm.GetTraySlots(showRemaining: true, includeBadge: true));
         Assert.Empty(vm.GetFloatingWidgetRows(new HashSet<string>([FloatingMetricKeys.Gemini5h]), showRemaining: true));
 
         // Dev Mode counts as configured when enabled.
@@ -202,7 +183,7 @@ public sealed class AntigravityViewModelAndNotificationsTests
         devMode.IsEnabled = true;
         Assert.True(vm.IsConfigured);
         Assert.True(vm.IsActive);
-        Assert.Single(vm.GetTraySlots(showRemaining: true, includeBadge: true));
+        Assert.Single(vm.GetFloatingWidgetRows(new HashSet<string>([FloatingMetricKeys.Gemini5h]), showRemaining: true));
     }
 
     [Fact]

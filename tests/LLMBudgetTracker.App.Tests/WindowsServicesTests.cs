@@ -296,20 +296,6 @@ public sealed class WindowsServicesTests
         }
     }
 
-    [Fact]
-    public void TrayIconRenderer_RendersAllStylesWithAndWithoutCornerBadge()
-    {
-        var state = new TrayDisplayState("42%", 0.42, PacingStatus.UnderPace, IsError: false, HasProgress: true);
-        foreach (var style in Enum.GetValues<MenuBarIconStyle>())
-        {
-            using var iconPlain = TrayIconRenderer.CreateTrayIcon(style, MenuBarLinePosition.Below, state, pixelSize: 32);
-            Assert.Equal(32, iconPlain.Width);
-
-            using var iconBadged = TrayIconRenderer.CreateTrayIcon(style, MenuBarLinePosition.Above, state, pixelSize: 32, badgeText: "5h");
-            Assert.Equal(32, iconBadged.Width);
-        }
-    }
-
     private sealed class DummyLifecycleService : IAppLifecycleService
     {
         public bool ShutDown { get; private set; }

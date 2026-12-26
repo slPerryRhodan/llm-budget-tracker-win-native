@@ -7,7 +7,7 @@ This repository is the native **Windows (C# / .NET 11 + WPF)** port of the macOS
 - **Target stack:** `.NET 11`, `WPF` (`ThemeMode="System"` Fluent theme), `System.Windows.Forms.NotifyIcon` (system tray), `SkiaSharp` (`SkiaSharp.Views.WPF`), `CommunityToolkit.Mvvm`, `xUnit`.
 - **Solution layout:**
   - `src\LLMBudgetTracker.Core\` — OS-agnostic domain models, LiteLLM API client, caching, ViewModels, and platform interfaces (`net11.0`).
-  - `src\LLMBudgetTracker.App\` — Windows WPF UI, SkiaSharp tray icon renderer, Windows Credential Manager + AES-256-GCM store, Registry autostart, network monitor (`net11.0-windows`).
+  - `src\LLMBudgetTracker.App\` — Windows WPF UI, system tray & taskbar-docked widget, Windows Credential Manager + AES-256-GCM store, Registry autostart, network monitor (`net11.0-windows`).
   - `tests\LLMBudgetTracker.Tests\` — OS-agnostic Core xUnit unit tests (`net11.0`).
   - `tests\LLMBudgetTracker.App.Tests\` — Windows platform integration tests (`net11.0-windows`).
   - `installer\LLMBudgetTracker.iss` — per-user Inno Setup 6 installer (no admin UAC required).
@@ -22,7 +22,7 @@ This repository is the native **Windows (C# / .NET 11 + WPF)** port of the macOS
   - Preferences live in `%LOCALAPPDATA%\LLMBudgetTracker\settings.json`.
   - Never write API keys or secrets in plaintext to disk or logs.
 - **Endpoint security:** Enforce `HTTPS` for remote proxies; allow `HTTP` strictly for loopback (`localhost`, `127.0.0.1`, `[::1]`).
-- **Taskbar UX:** Dynamic square SkiaSharp tray icon (`Ring`, `Badge`, `Dot`) with Light/Dark taskbar awareness + optional toggleable always-on-top `FloatingWidgetWindow`.
+- **Taskbar UX:** Single permanent system tray icon with live Fluent hover tooltip + optional toggleable `FloatingWidgetWindow` (floating always-on-top or docked on the Windows taskbar) supporting all 6 indicator styles (`Bar`, `Ring`, `Dot`, `Line`, `ColoredText`, `TextOnly`).
 - **Packaging & updates:** Unpackaged self-contained build (`PublishSingleFile=false`) + per-user Inno Setup installer; Launch at Login via `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`; hourly GitHub Releases update check with user-initiated SHA-256 verified silent auto-installer.
 
 ## Build, Test & Run
@@ -44,7 +44,7 @@ dotnet run --project src\LLMBudgetTracker.App\LLMBudgetTracker.App.csproj
 ## Current Status & Remaining Follow-Up Items
 
 1. **Interactive UI & Visual Polish:**
-   - Test live against a real LiteLLM proxy and Antigravity CLI across multi-monitor setups and DPI scales (100%–200%), verifying Light/Dark Windows 10 & 11 contrast across `TrayIconRenderer`, `PopoverWindow`, `DashboardWindow`, `SettingsWindow`, and `FloatingWidgetWindow`.
+   - Test live against a real LiteLLM proxy and Antigravity CLI across multi-monitor setups and DPI scales (100%–200%), verifying Light/Dark Windows 10 & 11 contrast across `TrayTooltipWindow`, `PopoverWindow`, `DashboardWindow`, `SettingsWindow`, and `FloatingWidgetWindow`.
 2. **Code Review Remediation Roadmap (Patch Releases `v0.2.3`–`v0.2.8`):**
    - [x] **Point 1 (`v0.2.3`) — Concurrency & Thread-Safety:** Synchronize `RequestLogger` access and snapshot reads, dispose replaced `CancellationTokenSource`s (`RequestLogger`, `BudgetViewModel`, `UpdateViewModel`), and guard refreshes/checks with `SemaphoreSlim` single-flight locks.
    - [x] **Point 2 (`v0.2.4`) — Performance, UI Jank & Redundant Rendering:** Coalesce `PropertyChanged`-driven UI/tray rebuilds (skip hidden `PopoverWindow` redraws), move `TaskbarDockController` UI Automation probing off the UI thread, debounce `JsonSettingsStore` disk writes with clean shutdown flush, cache `SKTypeface`s, and freeze dynamic WPF brushes.

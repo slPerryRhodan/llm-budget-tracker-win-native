@@ -216,18 +216,6 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
         set => Shell.DockedWidgetStyle = value;
     }
 
-    public bool HideSystemTrayIcons
-    {
-        get => Shell.HideSystemTrayIcons;
-        set => Shell.HideSystemTrayIcons = value;
-    }
-
-    public bool ShowProviderTrayIcons
-    {
-        get => Shell.ShowProviderTrayIcons;
-        set => Shell.ShowProviderTrayIcons = value;
-    }
-
     public event Action? TaskbarAutoPositionRequested
     {
         add => Shell.TaskbarAutoPositionRequested += value;

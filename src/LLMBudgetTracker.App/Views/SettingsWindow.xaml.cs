@@ -80,7 +80,7 @@ public partial class SettingsWindow : Window
         var hasActiveProvider = _viewModel.IsLiteLLMActive || _antigravityViewModel.IsActive;
         var targetIndex = !hasActiveProvider
             ? 0
-            : (_lastSelectedPageIndex is >= 0 and <= 3 ? _lastSelectedPageIndex : 0);
+            : (_lastSelectedPageIndex is >= 0 and <= 2 ? _lastSelectedPageIndex : 0);
 
         SelectPage(targetIndex);
     }
@@ -89,15 +89,13 @@ public partial class SettingsWindow : Window
     {
         _suppressEvents = true;
         NavProviders.IsChecked = index == 0;
-        NavAppearanceTray.IsChecked = index == 1;
-        NavWidget.IsChecked = index == 2;
-        NavGeneral.IsChecked = index == 3;
+        NavWidget.IsChecked = index == 1;
+        NavGeneral.IsChecked = index == 2;
         _suppressEvents = false;
 
         PageProviders.Visibility = index == 0 ? Visibility.Visible : Visibility.Collapsed;
-        PageAppearanceTray.Visibility = index == 1 ? Visibility.Visible : Visibility.Collapsed;
-        PageWidget.Visibility = index == 2 ? Visibility.Visible : Visibility.Collapsed;
-        PageGeneral.Visibility = index == 3 ? Visibility.Visible : Visibility.Collapsed;
+        PageWidget.Visibility = index == 1 ? Visibility.Visible : Visibility.Collapsed;
+        PageGeneral.Visibility = index == 2 ? Visibility.Visible : Visibility.Collapsed;
         _lastSelectedPageIndex = index;
     }
 
@@ -105,9 +103,8 @@ public partial class SettingsWindow : Window
     {
         if (_suppressEvents) return;
         if (NavProviders.IsChecked == true) SelectPage(0);
-        else if (NavAppearanceTray.IsChecked == true) SelectPage(1);
-        else if (NavWidget.IsChecked == true) SelectPage(2);
-        else if (NavGeneral.IsChecked == true) SelectPage(3);
+        else if (NavWidget.IsChecked == true) SelectPage(1);
+        else if (NavGeneral.IsChecked == true) SelectPage(2);
     }
 
     private void OnGoToProvidersClick(object sender, RoutedEventArgs e) => SelectPage(0);
@@ -122,8 +119,6 @@ public partial class SettingsWindow : Window
             nameof(BudgetViewModel.FloatingWidgetTaskbarLocked) or
             nameof(BudgetViewModel.TaskbarWidgetLayout) or
             nameof(BudgetViewModel.DockedWidgetStyle) or
-            nameof(BudgetViewModel.HideSystemTrayIcons) or
-            nameof(BudgetViewModel.ShowProviderTrayIcons) or
             nameof(BudgetViewModel.IconStyle) or
             nameof(BudgetViewModel.LinePosition) or
             nameof(BudgetViewModel.DisplayMode) or
@@ -147,10 +142,7 @@ public partial class SettingsWindow : Window
             nameof(AntigravityViewModel.IsEnabled) or
             nameof(AntigravityViewModel.IsConfigured) or
             nameof(AntigravityViewModel.IsActive) or
-            nameof(AntigravityViewModel.ResolvedCliPath) or
-            nameof(AntigravityViewModel.TrayMode) or
-            nameof(AntigravityViewModel.PinnedBucketId) or
-            nameof(AntigravityViewModel.ExtraTrayBuckets))
+            nameof(AntigravityViewModel.ResolvedCliPath))
         {
             Dispatcher.BeginInvoke(RefreshProviderDependentUI);
         }
@@ -233,7 +225,6 @@ public partial class SettingsWindow : Window
     {
         _suppressEvents = true;
 
-        ShowProviderTrayIconsCheckBox.IsChecked = _viewModel.ShowProviderTrayIcons;
         FloatingWidgetCheckBox.IsChecked = _viewModel.FloatingWidgetEnabled;
         PlacementDockedRadio.IsChecked = _viewModel.FloatingWidgetDockedToTaskbar;
         PlacementFloatingRadio.IsChecked = !_viewModel.FloatingWidgetDockedToTaskbar;
@@ -267,20 +258,6 @@ public partial class SettingsWindow : Window
             .Select(m => new IntOption(m, m == 1 ? "1 minute" : $"{m} minutes"))
             .ToList();
         RefreshIntervalCombo.DisplayMemberPath = nameof(IntOption.Label);
-
-        AntigravityTrayModeCombo.ItemsSource = Enum.GetValues<AntigravityTrayMode>()
-            .Select(m => new EnumOption<AntigravityTrayMode>(m, m.Label()))
-            .ToList();
-        AntigravityTrayModeCombo.DisplayMemberPath = nameof(EnumOption<AntigravityTrayMode>.Label);
-
-        AntigravityPinnedBucketCombo.ItemsSource = new[]
-        {
-            new StringOption(FloatingMetricKeys.Gemini5h, FloatingMetricKeys.DisplayName(FloatingMetricKeys.Gemini5h)),
-            new StringOption(FloatingMetricKeys.GeminiWeekly, FloatingMetricKeys.DisplayName(FloatingMetricKeys.GeminiWeekly)),
-            new StringOption(FloatingMetricKeys.ThirdParty5h, FloatingMetricKeys.DisplayName(FloatingMetricKeys.ThirdParty5h)),
-            new StringOption(FloatingMetricKeys.ThirdPartyWeekly, FloatingMetricKeys.DisplayName(FloatingMetricKeys.ThirdPartyWeekly))
-        };
-        AntigravityPinnedBucketCombo.DisplayMemberPath = nameof(StringOption.Label);
 
         DisplayModeCombo.ItemsSource = Enum.GetValues<MenuBarDisplayMode>()
             .Select(m => new EnumOption<MenuBarDisplayMode>(m, m.Label()))
@@ -326,16 +303,6 @@ public partial class SettingsWindow : Window
         AntigravityEnabledCheckBox.IsChecked = _antigravityViewModel.IsEnabled;
         AntigravityCliPathBox.Text = _antigravityViewModel.CliPath;
         AntigravityCliExpander.IsExpanded = string.IsNullOrWhiteSpace(_antigravityViewModel.ResolvedCliPath);
-        AntigravityTrayModeCombo.SelectedItem = ((IList<EnumOption<AntigravityTrayMode>>)AntigravityTrayModeCombo.ItemsSource)
-            .FirstOrDefault(o => o.Value == _antigravityViewModel.TrayMode);
-        AntigravityPinnedBucketCombo.SelectedItem = ((IList<StringOption>)AntigravityPinnedBucketCombo.ItemsSource)
-            .FirstOrDefault(o => string.Equals(o.Value, _antigravityViewModel.PinnedBucketId, StringComparison.OrdinalIgnoreCase))
-            ?? ((IList<StringOption>)AntigravityPinnedBucketCombo.ItemsSource)[0];
-        var extras = new HashSet<string>(_antigravityViewModel.ExtraTrayBuckets, StringComparer.OrdinalIgnoreCase);
-        ExtraIconGemini5h.IsChecked = extras.Contains(FloatingMetricKeys.Gemini5h);
-        ExtraIconGeminiWeekly.IsChecked = extras.Contains(FloatingMetricKeys.GeminiWeekly);
-        ExtraIcon3p5h.IsChecked = extras.Contains(FloatingMetricKeys.ThirdParty5h);
-        ExtraIcon3pWeekly.IsChecked = extras.Contains(FloatingMetricKeys.ThirdPartyWeekly);
         AntigravityNotificationsCheckBox.IsChecked = _antigravityViewModel.NotificationsEnabled;
 
         // General
@@ -416,17 +383,9 @@ public partial class SettingsWindow : Window
             SetStatusPill(AntigravityStatusPill, AntigravityStatusBadge, "CLI not found", StatusTone.Warning);
         }
 
-        // Banners on Display pages
-        var bannerVisibility = anyActive ? Visibility.Collapsed : Visibility.Visible;
-        TrayNoProviderBanner.Visibility = bannerVisibility;
-        WidgetNoProviderBanner.Visibility = bannerVisibility;
-
-        // Appearance & Tray conditional sections
+        // Banner & conditional display sections on Taskbar & Widget page
+        WidgetNoProviderBanner.Visibility = anyActive ? Visibility.Collapsed : Visibility.Visible;
         LiteLLMDisplayModeRow.Visibility = liteActive ? Visibility.Visible : Visibility.Collapsed;
-        AntigravityTraySection.Visibility = _viewModel.ShowProviderTrayIcons && agActive
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-        UpdateAntigravityTrayRowVisibility();
 
         // Widget Metrics card (visible only when widget enabled AND 2+ active metrics exist)
         var availableMetricCount = (liteActive ? 1 : 0) + (agActive ? 4 : 0);
@@ -632,12 +591,6 @@ public partial class SettingsWindow : Window
         }
     }
 
-    private void OnShowProviderTrayIconsClick(object sender, RoutedEventArgs e)
-    {
-        _viewModel.ShowProviderTrayIcons = ShowProviderTrayIconsCheckBox.IsChecked == true;
-        RefreshProviderDependentUI();
-    }
-
     private void OnFloatingWidgetClick(object sender, RoutedEventArgs e)
     {
         _viewModel.FloatingWidgetEnabled = FloatingWidgetCheckBox.IsChecked == true;
@@ -794,49 +747,6 @@ public partial class SettingsWindow : Window
         };
     }
 
-    private void OnAntigravityTrayOptionsChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_suppressEvents) return;
-        if (AntigravityTrayModeCombo.SelectedItem is EnumOption<AntigravityTrayMode> mode)
-        {
-            _antigravityViewModel.TrayMode = mode.Value;
-        }
-
-        if (AntigravityPinnedBucketCombo.SelectedItem is StringOption bucket)
-        {
-            _antigravityViewModel.PinnedBucketId = bucket.Value;
-        }
-
-        UpdateAntigravityTrayRowVisibility();
-    }
-
-    private void UpdateAntigravityTrayRowVisibility()
-    {
-        AntigravityPinnedBucketRow.Visibility = _antigravityViewModel.TrayMode == AntigravityTrayMode.SinglePinnedBucket
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-        AntigravityExtraIconsPanel.Visibility = _antigravityViewModel.TrayMode == AntigravityTrayMode.SeparateIconPerMetric
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-    }
-
-    private void OnExtraTrayBucketsChanged(object sender, RoutedEventArgs e)
-    {
-        if (_suppressEvents) return;
-        var selected = new List<string>();
-        if (ExtraIconGemini5h.IsChecked == true) selected.Add(FloatingMetricKeys.Gemini5h);
-        if (ExtraIconGeminiWeekly.IsChecked == true) selected.Add(FloatingMetricKeys.GeminiWeekly);
-        if (ExtraIcon3p5h.IsChecked == true) selected.Add(FloatingMetricKeys.ThirdParty5h);
-        if (ExtraIcon3pWeekly.IsChecked == true) selected.Add(FloatingMetricKeys.ThirdPartyWeekly);
-        if (selected.Count == 0)
-        {
-            ExtraIconGemini5h.IsChecked = true;
-            selected.Add(FloatingMetricKeys.Gemini5h);
-        }
-
-        _antigravityViewModel.ExtraTrayBuckets = selected;
-    }
-
     private void OnAntigravityNotificationsClick(object sender, RoutedEventArgs e) =>
         _antigravityViewModel.NotificationsEnabled = AntigravityNotificationsCheckBox.IsChecked == true;
 
@@ -900,6 +810,5 @@ public partial class SettingsWindow : Window
     }
 
     private sealed record IntOption(int Value, string Label);
-    private sealed record StringOption(string Value, string Label);
     private sealed record EnumOption<T>(T Value, string Label);
 }

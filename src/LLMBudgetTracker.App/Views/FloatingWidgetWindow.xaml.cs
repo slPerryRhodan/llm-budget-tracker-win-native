@@ -400,19 +400,21 @@ public partial class FloatingWidgetWindow : Window
         {
             if (_antigravityViewModel.IsActive)
             {
-                var agSlot = _antigravityViewModel.GetTraySlots(_viewModel.ShowRemaining, includeBadge: false).FirstOrDefault();
-                if (agSlot is not null)
-                {
-                    rows.Add(new FloatingWidgetRow(
-                        agSlot.BucketId,
-                        FloatingMetricKeys.ShortLabel(agSlot.BucketId),
-                        agSlot.DisplayState.CompactText,
-                        agSlot.DisplayState.Progress,
-                        agSlot.DisplayState.PacingStatus,
-                        agSlot.DisplayState.IsError,
-                        agSlot.DisplayState.HasProgress,
-                        ProviderKind.Antigravity));
-                }
+                var bucket = _antigravityViewModel.Snapshot?.MostConstrainedBucket();
+                var bucketId = bucket?.Id ?? FloatingMetricKeys.Gemini5h;
+                var state = _antigravityViewModel.BuildTrayStateForBucket(bucketId, _viewModel.ShowRemaining);
+                var text = bucket is not null
+                    ? bucket.FormatPercent(_viewModel.ShowRemaining)
+                    : state.CompactText;
+                rows.Add(new FloatingWidgetRow(
+                    bucketId,
+                    FloatingMetricKeys.ShortLabel(bucketId),
+                    text,
+                    state.Progress,
+                    state.PacingStatus,
+                    state.IsError,
+                    state.HasProgress,
+                    ProviderKind.Antigravity));
             }
             else if (_viewModel.IsLiteLLMActive)
             {
@@ -1027,15 +1029,6 @@ public partial class FloatingWidgetWindow : Window
         }
 
         menu.Items.Add(new Separator());
-
-        var showTrayItem = new MenuItem
-        {
-            Header = "Show Provider Tray Icons",
-            IsCheckable = true,
-            IsChecked = _viewModel.ShowProviderTrayIcons
-        };
-        showTrayItem.Click += (_, _) => _viewModel.ShowProviderTrayIcons = showTrayItem.IsChecked;
-        menu.Items.Add(showTrayItem);
 
         if (!IsDocked)
         {

@@ -4,6 +4,19 @@ All notable changes to **LLM Budget Tracker (Windows)** are documented in this f
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.0] - 2026-12-26
+
+### Removed
+
+* **Provider System Tray Icons (`TrayIconRenderer`, `TrayController`, `AntigravityViewModel`)**
+  * Removed dynamic per-provider and per-metric system tray icons (`TrayIconRenderer`, multi-slot tray icon rendering, corner badges, `Show Provider Tray Icons` toggles, and Antigravity tray mode / pinned bucket / separate icon settings).
+  * The permanent **LLM Budget Tracker** app tray icon remains in the system tray with its live Fluent hover tooltip summarizing active LiteLLM and Antigravity/Gemini usage, alongside the optional Progress Bar Widget (floating or docked on the Windows taskbar) supporting all 6 indicator styles.
+
+### Changed
+
+* **Streamlined Settings Navigation (`SettingsWindow`)**
+  * Removed the **Appearance & Tray** page and merged **Style & Format** (**Indicator Style**, **Line Position**, **LiteLLM Value Format**, and **Show remaining instead of used**) into **Taskbar & Widget**, simplifying Settings to three pages: **Providers**, **Taskbar & Widget**, and **General**.
+
 ## [0.2.9] - 2026-12-26
 
 ### Fixed

@@ -3,7 +3,7 @@
 #define MyAppURL "https://github.com/slPerryRhodan/llm-budget-tracker-win-native"
 #define MyAppExeName "LLMBudgetTracker.exe"
 #ifndef MyAppVersion
-  #define MyAppVersion "0.2.9"
+  #define MyAppVersion "0.3.0"
 #endif
 #ifndef MyAppArch
   #define MyAppArch "x64"

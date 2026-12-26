@@ -29,37 +29,6 @@ public static class ProviderKindExtensions
     };
 }
 
-public enum AntigravityTrayMode
-{
-    SingleAutoMostConstrained,
-    SinglePinnedBucket,
-    SeparateIconPerMetric
-}
-
-public static class AntigravityTrayModeExtensions
-{
-    public static string ToStorageValue(this AntigravityTrayMode mode) => mode switch
-    {
-        AntigravityTrayMode.SinglePinnedBucket => "pinned",
-        AntigravityTrayMode.SeparateIconPerMetric => "perMetric",
-        _ => "auto"
-    };
-
-    public static AntigravityTrayMode Parse(string? value) => value switch
-    {
-        "pinned" => AntigravityTrayMode.SinglePinnedBucket,
-        "perMetric" => AntigravityTrayMode.SeparateIconPerMetric,
-        _ => AntigravityTrayMode.SingleAutoMostConstrained
-    };
-
-    public static string Label(this AntigravityTrayMode mode) => mode switch
-    {
-        AntigravityTrayMode.SinglePinnedBucket => "Single icon (pinned bucket)",
-        AntigravityTrayMode.SeparateIconPerMetric => "Separate icon per metric",
-        _ => "Single icon (most constrained)"
-    };
-}
-
 public static class FloatingMetricKeys
 {
     public const string LiteLLM = "litellm";
@@ -85,16 +54,6 @@ public static class FloatingMetricKeys
         ThirdParty5h => "3P5",
         ThirdPartyWeekly => "3PW",
         _ => metricKey.Length <= 4 ? metricKey : metricKey[..4]
-    };
-
-    public static string TrayBadge(string metricKey) => metricKey switch
-    {
-        LiteLLM => "$",
-        Gemini5h => "5h",
-        GeminiWeekly => "W",
-        ThirdParty5h => "3P",
-        ThirdPartyWeekly => "3W",
-        _ => "G"
     };
 
     public static string DisplayName(string metricKey) => metricKey switch

@@ -103,7 +103,7 @@ public sealed class TaskbarDockingTests
     }
 
     [Fact]
-    public void BudgetViewModel_TrayAndWidgetAreIndependentAndPersistDockSettings()
+    public void BudgetViewModel_DefaultsWidgetOffAndPersistsDockSettings()
     {
         var settings = new InMemorySettingsStore();
         var secrets = new InMemorySecretStore();
@@ -113,26 +113,10 @@ public sealed class TaskbarDockingTests
 
         using (var vm = new BudgetViewModel(settings, secrets, encrypted, net, lifecycle, startTimerImmediately: false))
         {
-            Assert.False(vm.HideSystemTrayIcons);
-            Assert.True(vm.ShowProviderTrayIcons);
             Assert.False(vm.FloatingWidgetEnabled);
             Assert.False(vm.FloatingWidgetDockedToTaskbar);
 
-            // Because the dedicated App Tray Icon is always visible, hiding provider tray icons
-            // must NOT force the progress bar widget on.
-            vm.ShowProviderTrayIcons = false;
-            Assert.True(vm.HideSystemTrayIcons);
-            Assert.False(vm.ShowProviderTrayIcons);
-            Assert.False(vm.FloatingWidgetEnabled);
-
-            // Turning the widget on and then off must NOT re-enable provider tray icons.
-            vm.FloatingWidgetEnabled = true;
-            Assert.True(vm.HideSystemTrayIcons);
-            vm.FloatingWidgetEnabled = false;
-            Assert.True(vm.HideSystemTrayIcons);
-            Assert.False(vm.ShowProviderTrayIcons);
-
-            // Enabling taskbar docking still automatically enables the widget.
+            // Enabling taskbar docking automatically enables the progress bar widget.
             vm.FloatingWidgetDockedToTaskbar = true;
             Assert.True(vm.FloatingWidgetEnabled);
 
@@ -149,18 +133,6 @@ public sealed class TaskbarDockingTests
             Assert.True(reloaded.FloatingWidgetTaskbarLocked);
             Assert.Equal(TaskbarWidgetLayoutMode.CompactStack, reloaded.TaskbarWidgetLayout);
             Assert.Equal(DockedWidgetVisualStyle.SmokedGlassPill, reloaded.DockedWidgetStyle);
-            Assert.True(reloaded.HideSystemTrayIcons);
-            Assert.False(reloaded.ShowProviderTrayIcons);
-        }
-
-        // HideSystemTrayIcons=true with FloatingWidgetEnabled=false persists faithfully
-        settings.SetBool(StorageKeys.App.FloatingWidgetEnabled, false);
-        settings.SetBool(StorageKeys.App.HideSystemTrayIcons, true);
-        using (var independent = new BudgetViewModel(settings, secrets, encrypted, net, lifecycle, startTimerImmediately: false))
-        {
-            Assert.False(independent.FloatingWidgetEnabled);
-            Assert.True(independent.HideSystemTrayIcons);
-            Assert.False(independent.ShowProviderTrayIcons);
         }
     }
 

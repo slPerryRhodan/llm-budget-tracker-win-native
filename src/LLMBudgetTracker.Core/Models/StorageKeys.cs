@@ -10,7 +10,6 @@ public static class StorageKeys
         public const string UpdateIntervalMinutes = "updateIntervalMinutes";
         public const string DisplayMode = "displayMode";
         public const string IconStyle = "iconStyle";
-        public const string TrayIconStyle = "trayIconStyle";
         public const string FloatingWidgetEnabled = "floatingWidgetEnabled";
         public const string FloatingWidgetTopmost = "floatingWidget.topmost";
         public const string FloatingWidgetLeft = "floatingWidget.left";
@@ -25,7 +24,6 @@ public static class StorageKeys
         public const string FloatingWidgetTaskbarOffsetX = "floatingWidget.taskbarOffsetX";
         public const string FloatingWidgetTaskbarMonitor = "floatingWidget.taskbarMonitor";
         public const string FloatingWidgetDockedWidth = "floatingWidget.dockedWidth";
-        public const string HideSystemTrayIcons = "ui.hideSystemTrayIcons";
         public const string DailyActivityEnabled = "dailyActivityEnabled";
         public const string DailyActivityCache = "dailyActivity.cache";
         public const string ShowRemaining = "showRemaining";
@@ -39,9 +37,6 @@ public static class StorageKeys
     {
         public const string Enabled = "providers.antigravity.enabled";
         public const string CliPath = "providers.antigravity.cliPath";
-        public const string TrayMode = "providers.antigravity.trayMode";
-        public const string PinnedBucketId = "providers.antigravity.pinnedBucketId";
-        public const string ExtraTrayBuckets = "providers.antigravity.extraTrayBuckets";
         public const string SnapshotsCache = "providers.antigravity.snapshotsCache";
         public const string NotificationsEnabled = "providers.antigravity.notificationsEnabled";
     }
@@ -98,17 +93,16 @@ public static class StorageKeys
     public static readonly IReadOnlyList<string> AllKeys =
     [
         App.EndpointUrl, App.UpdateIntervalMinutes, App.DisplayMode, App.IconStyle,
-        App.TrayIconStyle, App.FloatingWidgetEnabled, App.FloatingWidgetTopmost,
+        App.FloatingWidgetEnabled, App.FloatingWidgetTopmost,
         App.FloatingWidgetLeft, App.FloatingWidgetTop, App.FloatingWidgetWidth,
         App.FloatingWidgetHeight, App.FloatingWidgetOpacity,
         App.FloatingWidgetDockedToTaskbar, App.FloatingWidgetTaskbarLocked,
         App.FloatingWidgetTaskbarLayout, App.FloatingWidgetDockedStyle,
         App.FloatingWidgetTaskbarOffsetX, App.FloatingWidgetTaskbarMonitor,
-        App.FloatingWidgetDockedWidth, App.HideSystemTrayIcons,
+        App.FloatingWidgetDockedWidth,
         App.DailyActivityEnabled, App.DailyActivityCache, App.ShowRemaining, App.LinePosition,
         App.LiteLLMEnabled, App.ActiveProviderTab, App.FloatingWidgetMetrics,
-        Antigravity.Enabled, Antigravity.CliPath, Antigravity.TrayMode,
-        Antigravity.PinnedBucketId, Antigravity.ExtraTrayBuckets, Antigravity.SnapshotsCache,
+        Antigravity.Enabled, Antigravity.CliPath, Antigravity.SnapshotsCache,
         Antigravity.NotificationsEnabled,
         DevMode.IsEnabled, DevMode.Spend, DevMode.HasMaxBudget, DevMode.MaxBudget,
         DevMode.HasReset, DevMode.DaysRemaining, DevMode.TotalDays, DevMode.Unlocked,

@@ -5,14 +5,6 @@ using LLMBudgetTracker.Core.Services;
 
 namespace LLMBudgetTracker.Core.ViewModels;
 
-public sealed record AntigravityTraySlotState(
-    string SlotKey,
-    string BucketId,
-    string BadgeText,
-    TrayDisplayState DisplayState,
-    string TooltipTitle,
-    string TooltipBody);
-
 public sealed class AntigravityViewModel : ObservableObject, IDisposable
 {
     public const string ProviderTitle = "Antigravity / Gemini";
@@ -31,9 +23,6 @@ public sealed class AntigravityViewModel : ObservableObject, IDisposable
 
     private bool _isEnabled;
     private string _cliPath;
-    private AntigravityTrayMode _trayMode;
-    private string _pinnedBucketId;
-    private IReadOnlyList<string> _extraTrayBuckets;
     private bool _notificationsEnabled;
 
     private AntigravityUsageSnapshot? _snapshot;
@@ -74,10 +63,6 @@ public sealed class AntigravityViewModel : ObservableObject, IDisposable
         _cliPath = _settings.GetString(StorageKeys.Antigravity.CliPath) ?? "";
         _resolvedCliPath = _cli.DetectCliPath(string.IsNullOrWhiteSpace(_cliPath) ? null : _cliPath);
         _isEnabled = _settings.GetBool(StorageKeys.Antigravity.Enabled) ?? (_resolvedCliPath is not null);
-        _trayMode = AntigravityTrayModeExtensions.Parse(_settings.GetString(StorageKeys.Antigravity.TrayMode));
-        _pinnedBucketId = _settings.GetString(StorageKeys.Antigravity.PinnedBucketId) ?? FloatingMetricKeys.Gemini5h;
-        _extraTrayBuckets = ParseBucketList(_settings.GetString(StorageKeys.Antigravity.ExtraTrayBuckets))
-            ?? [FloatingMetricKeys.Gemini5h, FloatingMetricKeys.GeminiWeekly];
         _notificationsEnabled = _settings.GetBool(StorageKeys.Antigravity.NotificationsEnabled) ?? false;
 
         if (!_devMode.IsEnabled)
@@ -148,50 +133,6 @@ public sealed class AntigravityViewModel : ObservableObject, IDisposable
                 OnPropertyChanged(nameof(IsConfigured));
                 OnPropertyChanged(nameof(IsActive));
             }
-        }
-    }
-
-    public AntigravityTrayMode TrayMode
-    {
-        get => _trayMode;
-        set
-        {
-            if (SetProperty(ref _trayMode, value))
-            {
-                _settings.SetString(StorageKeys.Antigravity.TrayMode, value.ToStorageValue());
-                NotifyVisualProperties();
-            }
-        }
-    }
-
-    public string PinnedBucketId
-    {
-        get => _pinnedBucketId;
-        set
-        {
-            if (SetProperty(ref _pinnedBucketId, value))
-            {
-                _settings.SetString(StorageKeys.Antigravity.PinnedBucketId, value);
-                NotifyVisualProperties();
-            }
-        }
-    }
-
-    public IReadOnlyList<string> ExtraTrayBuckets
-    {
-        get => _extraTrayBuckets;
-        set
-        {
-            var normalized = value.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            if (normalized.Count == 0)
-            {
-                normalized.Add(FloatingMetricKeys.Gemini5h);
-            }
-
-            _extraTrayBuckets = normalized;
-            _settings.SetString(StorageKeys.Antigravity.ExtraTrayBuckets, string.Join(",", normalized));
-            OnPropertyChanged();
-            NotifyVisualProperties();
         }
     }
 
@@ -461,50 +402,7 @@ public sealed class AntigravityViewModel : ObservableObject, IDisposable
         AntigravitySnapshotCache.Clear(_encryptedStore);
     }
 
-    // MARK: - Tray & Floating Widget Projections
-
-    public IReadOnlyList<AntigravityTraySlotState> GetTraySlots(bool showRemaining, bool includeBadge)
-    {
-        if (!IsActive) return [];
-
-        if (TrayMode == AntigravityTrayMode.SeparateIconPerMetric)
-        {
-            var slots = new List<AntigravityTraySlotState>();
-            foreach (var bucketId in ExtraTrayBuckets)
-            {
-                var state = BuildTrayStateForBucket(bucketId, showRemaining);
-                var badge = FloatingMetricKeys.TrayBadge(bucketId);
-                slots.Add(new AntigravityTraySlotState(
-                    SlotKey: $"ag:{bucketId}",
-                    BucketId: bucketId,
-                    BadgeText: badge,
-                    DisplayState: state,
-                    TooltipTitle: $"{ProviderTitle} — {FloatingMetricKeys.DisplayName(bucketId)}",
-                    TooltipBody: BuildTooltipBody(bucketId, showRemaining)));
-            }
-
-            return slots;
-        }
-
-        var selectedBucket = SelectPrimaryBucket();
-        var selectedId = selectedBucket?.Id ?? PinnedBucketId;
-        var primaryBadge = !includeBadge
-            ? ""
-            : TrayMode == AntigravityTrayMode.SinglePinnedBucket
-                ? FloatingMetricKeys.TrayBadge(selectedId)
-                : "G";
-
-        return
-        [
-            new AntigravityTraySlotState(
-                SlotKey: "antigravity",
-                BucketId: selectedId,
-                BadgeText: primaryBadge,
-                DisplayState: BuildTrayStateForBucket(selectedId, showRemaining),
-                TooltipTitle: ProviderTitle,
-                TooltipBody: BuildTooltipBody(focusBucketId: null, showRemaining))
-        ];
-    }
+    // MARK: - Floating Widget & Tooltip Projections
 
     public IReadOnlyList<FloatingWidgetRow> GetFloatingWidgetRows(
         IReadOnlySet<string> enabledMetricKeys,
@@ -611,19 +509,6 @@ public sealed class AntigravityViewModel : ObservableObject, IDisposable
         }
 
         return string.Join("\n", lines);
-    }
-
-    public AntigravityQuotaBucket? SelectPrimaryBucket()
-    {
-        if (Snapshot is null) return null;
-
-        if (TrayMode == AntigravityTrayMode.SinglePinnedBucket &&
-            Snapshot.FindBucket(PinnedBucketId) is { } pinned)
-        {
-            return pinned;
-        }
-
-        return Snapshot.MostConstrainedBucket();
     }
 
     public TrayDisplayState BuildTrayStateForBucket(string bucketId, bool showRemaining)
@@ -836,15 +721,6 @@ public sealed class AntigravityViewModel : ObservableObject, IDisposable
     {
         OnPropertyChanged(nameof(ActiveModel));
         OnPropertyChanged(nameof(RelativeLastUpdated));
-    }
-
-    private static IReadOnlyList<string>? ParseBucketList(string? raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw)) return null;
-        var items = raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
-        return items.Count > 0 ? items : null;
     }
 
     public void Dispose()

@@ -125,11 +125,6 @@
                                  Style="{StaticResource NavRadioStyle}"
                                  Content="Providers"
                                  Checked="OnNavSelectionChanged" />
-                    <RadioButton x:Name="NavAppearanceTray"
-                                 GroupName="SettingsNav"
-                                 Style="{StaticResource NavRadioStyle}"
-                                 Content="Appearance &amp; Tray"
-                                 Checked="OnNavSelectionChanged" />
                     <RadioButton x:Name="NavWidget"
                                  GroupName="SettingsNav"
                                  Style="{StaticResource NavRadioStyle}"
@@ -331,128 +326,10 @@
                     </Border>
                 </StackPanel>
 
-                <!-- PAGE 2: Appearance & Tray -->
-                <StackPanel x:Name="PageAppearanceTray" Visibility="Collapsed">
-                    <TextBlock Text="Appearance &amp; Tray" Style="{StaticResource PageTitleStyle}" />
-                    <TextBlock Text="Customize how usage metrics look across provider tray icons and the widget." Style="{StaticResource PageSubtitleStyle}" />
-
-                    <!-- No Provider Banner -->
-                    <Border x:Name="TrayNoProviderBanner"
-                            Style="{StaticResource CardBorderStyle}"
-                            Background="#18F59E0B"
-                            Margin="0,0,0,12"
-                            Visibility="Collapsed">
-                        <DockPanel>
-                            <StackPanel DockPanel.Dock="Left" Margin="0,0,12,0">
-                                <TextBlock Text="No provider configured yet" FontWeight="SemiBold" FontSize="13" />
-                                <TextBlock Text="Enable and configure LiteLLM or Antigravity to unlock provider-specific display options."
-                                           Style="{StaticResource HelperTextStyle}"
-                                           Margin="0,2,0,0" />
-                            </StackPanel>
-                            <Button DockPanel.Dock="Right"
-                                    Content="Configure Providers &#x2192;"
-                                    VerticalAlignment="Center"
-                                    Padding="10,5"
-                                    Click="OnGoToProvidersClick" />
-                        </DockPanel>
-                    </Border>
-
-                    <!-- Card 1: Style & Format (always visible — applies to both Tray & Widget) -->
-                    <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
-                        <StackPanel>
-                            <TextBlock Text="Style &amp; Format" Style="{StaticResource CardTitleStyle}" />
-
-                            <DockPanel Margin="0,0,0,10">
-                                <TextBlock DockPanel.Dock="Left" Text="Indicator Style" VerticalAlignment="Center" />
-                                <ComboBox x:Name="IndicatorStyleCombo"
-                                          DockPanel.Dock="Right"
-                                          Width="190"
-                                          SelectionChanged="OnDisplayChanged" />
-                            </DockPanel>
-
-                            <DockPanel x:Name="LinePositionRow" Margin="0,0,0,10" Visibility="Collapsed">
-                                <TextBlock DockPanel.Dock="Left" Text="Line Position" VerticalAlignment="Center" />
-                                <ComboBox x:Name="LinePositionCombo"
-                                          DockPanel.Dock="Right"
-                                          Width="190"
-                                          SelectionChanged="OnDisplayChanged" />
-                            </DockPanel>
-
-                            <DockPanel x:Name="LiteLLMDisplayModeRow" Margin="0,0,0,10" Visibility="Collapsed">
-                                <StackPanel DockPanel.Dock="Left" VerticalAlignment="Center">
-                                    <TextBlock Text="LiteLLM Value Format" />
-                                    <TextBlock Text="Antigravity quotas are always shown as percentages."
-                                               Style="{StaticResource HelperTextStyle}" />
-                                </StackPanel>
-                                <ComboBox x:Name="DisplayModeCombo"
-                                          DockPanel.Dock="Right"
-                                          Width="190"
-                                          VerticalAlignment="Center"
-                                          SelectionChanged="OnDisplayChanged" />
-                            </DockPanel>
-
-                            <CheckBox x:Name="ShowRemainingCheckBox"
-                                      Content="Show remaining instead of used"
-                                      Margin="0,2,0,3"
-                                      Click="OnShowRemainingClick" />
-                            <TextBlock Text="Provider tray icons and the progress bar widget show the remaining budget while the popover headline shows the spent amount."
-                                       Style="{StaticResource HelperTextStyle}"
-                                       Margin="22,0,0,0" />
-                        </StackPanel>
-                    </Border>
-
-                    <!-- Card 2: System Tray Icons -->
-                    <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
-                        <StackPanel>
-                            <TextBlock Text="System Tray Icons" Style="{StaticResource CardTitleStyle}" />
-
-                            <TextBlock Text="The LLM Budget Tracker app icon always remains in the system tray for quick access to Overview, Dashboard, and Settings."
-                                       Style="{StaticResource HelperTextStyle}"
-                                       Margin="0,0,0,10" />
-
-                            <CheckBox x:Name="ShowProviderTrayIconsCheckBox"
-                                      Content="Show provider metric icons in system tray"
-                                      Click="OnShowProviderTrayIconsClick" />
-
-                            <!-- Antigravity-specific tray controls (visible only when ShowProviderTrayIcons && Antigravity.IsActive) -->
-                            <StackPanel x:Name="AntigravityTraySection" Margin="0,14,0,0" Visibility="Collapsed">
-                                <Separator Margin="0,0,0,12" Opacity="0.4" />
-                                <TextBlock Text="Antigravity Tray Icons" FontWeight="SemiBold" FontSize="12.5" Margin="0,0,0,8" />
-
-                                <DockPanel Margin="0,0,0,8">
-                                    <TextBlock DockPanel.Dock="Left" Text="Tray Icon Mode" VerticalAlignment="Center" />
-                                    <ComboBox x:Name="AntigravityTrayModeCombo"
-                                              DockPanel.Dock="Right"
-                                              Width="220"
-                                              SelectionChanged="OnAntigravityTrayOptionsChanged" />
-                                </DockPanel>
-
-                                <DockPanel x:Name="AntigravityPinnedBucketRow" Margin="0,0,0,8" Visibility="Collapsed">
-                                    <TextBlock DockPanel.Dock="Left" Text="Pinned Quota Metric" VerticalAlignment="Center" />
-                                    <ComboBox x:Name="AntigravityPinnedBucketCombo"
-                                              DockPanel.Dock="Right"
-                                              Width="220"
-                                              SelectionChanged="OnAntigravityTrayOptionsChanged" />
-                                </DockPanel>
-
-                                <StackPanel x:Name="AntigravityExtraIconsPanel" Margin="0,2,0,0" Visibility="Collapsed">
-                                    <TextBlock Text="Separate tray icons to display:" FontSize="12" Opacity="0.85" Margin="0,0,0,6" />
-                                    <WrapPanel>
-                                        <CheckBox x:Name="ExtraIconGemini5h" Content="Gemini 5h" Margin="0,0,14,6" Click="OnExtraTrayBucketsChanged" />
-                                        <CheckBox x:Name="ExtraIconGeminiWeekly" Content="Gemini Weekly" Margin="0,0,14,6" Click="OnExtraTrayBucketsChanged" />
-                                        <CheckBox x:Name="ExtraIcon3p5h" Content="Claude/GPT 5h" Margin="0,0,14,6" Click="OnExtraTrayBucketsChanged" />
-                                        <CheckBox x:Name="ExtraIcon3pWeekly" Content="Claude/GPT Weekly" Margin="0,0,14,6" Click="OnExtraTrayBucketsChanged" />
-                                    </WrapPanel>
-                                </StackPanel>
-                            </StackPanel>
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
-
-                <!-- PAGE 3: Taskbar & Widget -->
+                <!-- PAGE 2: Taskbar & Widget -->
                 <StackPanel x:Name="PageWidget" Visibility="Collapsed">
                     <TextBlock Text="Taskbar &amp; Widget" Style="{StaticResource PageTitleStyle}" />
-                    <TextBlock Text="Show live progress bars on your desktop or docked directly in the Windows taskbar." Style="{StaticResource PageSubtitleStyle}" />
+                    <TextBlock Text="Show live progress bars on your desktop or docked directly in the Windows taskbar, and customize how usage metrics are styled." Style="{StaticResource PageSubtitleStyle}" />
 
                     <!-- No Provider Banner -->
                     <Border x:Name="WidgetNoProviderBanner"
@@ -595,9 +472,53 @@
                             </WrapPanel>
                         </StackPanel>
                     </Border>
+
+                    <!-- Card 3: Style & Format -->
+                    <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Text="Style &amp; Format" Style="{StaticResource CardTitleStyle}" />
+
+                            <DockPanel Margin="0,0,0,10">
+                                <TextBlock DockPanel.Dock="Left" Text="Indicator Style" VerticalAlignment="Center" />
+                                <ComboBox x:Name="IndicatorStyleCombo"
+                                          DockPanel.Dock="Right"
+                                          Width="190"
+                                          SelectionChanged="OnDisplayChanged" />
+                            </DockPanel>
+
+                            <DockPanel x:Name="LinePositionRow" Margin="0,0,0,10" Visibility="Collapsed">
+                                <TextBlock DockPanel.Dock="Left" Text="Line Position" VerticalAlignment="Center" />
+                                <ComboBox x:Name="LinePositionCombo"
+                                          DockPanel.Dock="Right"
+                                          Width="190"
+                                          SelectionChanged="OnDisplayChanged" />
+                            </DockPanel>
+
+                            <DockPanel x:Name="LiteLLMDisplayModeRow" Margin="0,0,0,10" Visibility="Collapsed">
+                                <StackPanel DockPanel.Dock="Left" VerticalAlignment="Center">
+                                    <TextBlock Text="LiteLLM Value Format" />
+                                    <TextBlock Text="Antigravity quotas are always shown as percentages."
+                                               Style="{StaticResource HelperTextStyle}" />
+                                </StackPanel>
+                                <ComboBox x:Name="DisplayModeCombo"
+                                          DockPanel.Dock="Right"
+                                          Width="190"
+                                          VerticalAlignment="Center"
+                                          SelectionChanged="OnDisplayChanged" />
+                            </DockPanel>
+
+                            <CheckBox x:Name="ShowRemainingCheckBox"
+                                      Content="Show remaining instead of used"
+                                      Margin="0,2,0,3"
+                                      Click="OnShowRemainingClick" />
+                            <TextBlock Text="The progress bar widget and tray hover tooltip show the remaining budget while the popover headline shows the spent amount."
+                                       Style="{StaticResource HelperTextStyle}"
+                                       Margin="22,0,0,0" />
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
 
-                <!-- PAGE 4: General -->
+                <!-- PAGE 3: General -->
                 <StackPanel x:Name="PageGeneral" Visibility="Collapsed">
                     <TextBlock Text="General" Style="{StaticResource PageTitleStyle}" />
                     <TextBlock Text="Startup behavior, automatic refresh, updates, and reset controls." Style="{StaticResource PageSubtitleStyle}" />

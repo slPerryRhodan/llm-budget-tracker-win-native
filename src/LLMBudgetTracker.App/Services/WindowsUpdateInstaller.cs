@@ -131,7 +131,14 @@ public sealed class WindowsUpdateInstaller : IUpdateInstaller, IDisposable
                 WorkingDirectory = _updatesDirectory
             };
 
-            Process.Start(startInfo);
+            var started = Process.Start(startInfo);
+            if (started is null)
+            {
+                return new UpdateInstallResult(
+                    UpdateInstallOutcome.Failed,
+                    "Failed to start the downloaded installer process.");
+            }
+
             _lifecycle.Shutdown();
 
             return new UpdateInstallResult(

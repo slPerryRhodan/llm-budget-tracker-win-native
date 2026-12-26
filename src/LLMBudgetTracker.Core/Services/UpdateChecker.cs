@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Reflection;
 using System.Text.Json;
@@ -36,6 +37,7 @@ public sealed class UpdateChecker : IUpdateChecking, IDisposable
     public const string DefaultLatestReleaseUrl =
         "https://api.github.com/repos/slPerryRhodan/llm-budget-tracker-win-native/releases/latest";
 
+    private const int MaxRedirects = 5;
     public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
 
     public static string AppVersion
@@ -77,7 +79,7 @@ public sealed class UpdateChecker : IUpdateChecking, IDisposable
             var handler = new SocketsHttpHandler
             {
                 UseCookies = false,
-                AllowAutoRedirect = true
+                AllowAutoRedirect = false
             };
             _httpClient = new HttpClient(handler)
             {
@@ -87,9 +89,10 @@ public sealed class UpdateChecker : IUpdateChecking, IDisposable
         }
     }
 
-    public HttpRequestMessage MakeRequest()
+    public HttpRequestMessage MakeRequest(string? targetUrl = null)
     {
-        if (!Uri.TryCreate(_releaseUrl, UriKind.Absolute, out var uri))
+        var url = targetUrl ?? _releaseUrl;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
         {
             throw new UpdateCheckException(UpdateCheckErrorCode.InvalidUrl);
         }
@@ -103,16 +106,47 @@ public sealed class UpdateChecker : IUpdateChecking, IDisposable
 
     public async Task<ReleaseInfo> FetchLatestReleaseAsync(CancellationToken cancellationToken = default)
     {
-        using var request = MakeRequest();
-        using var response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
-        var statusCode = (int)response.StatusCode;
-        if (statusCode != 200)
+        var currentUrl = _releaseUrl;
+        for (var redirect = 0; redirect <= MaxRedirects; redirect++)
         {
-            throw new UpdateCheckException(UpdateCheckErrorCode.HttpStatus, statusCode);
+            using var request = MakeRequest(currentUrl);
+            using var response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+
+            if (response.StatusCode is HttpStatusCode.MovedPermanently
+                or HttpStatusCode.Found
+                or HttpStatusCode.SeeOther
+                or HttpStatusCode.TemporaryRedirect
+                or HttpStatusCode.PermanentRedirect)
+            {
+                var location = response.Headers.Location;
+                if (location is null)
+                {
+                    throw new UpdateCheckException(UpdateCheckErrorCode.InvalidResponse);
+                }
+
+                var nextUrl = location.IsAbsoluteUri
+                    ? location.ToString()
+                    : new Uri(new Uri(currentUrl), location).ToString();
+                if (!UpdatePolicy.IsTrustedReleaseDownloadUrl(nextUrl))
+                {
+                    throw new UpdateCheckException(UpdateCheckErrorCode.InvalidUrl);
+                }
+
+                currentUrl = nextUrl;
+                continue;
+            }
+
+            var statusCode = (int)response.StatusCode;
+            if (statusCode != 200)
+            {
+                throw new UpdateCheckException(UpdateCheckErrorCode.HttpStatus, statusCode);
+            }
+
+            var data = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+            return DecodeRelease(data);
         }
 
-        var data = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
-        return DecodeRelease(data);
+        throw new UpdateCheckException(UpdateCheckErrorCode.InvalidResponse);
     }
 
     public static ReleaseInfo DecodeRelease(byte[] data)

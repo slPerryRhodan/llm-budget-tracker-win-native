@@ -113,6 +113,40 @@ public sealed class OptionsAndUpdateTests
     }
 
     [Fact]
+    public async Task UpdateChecker_FollowsTrustedRedirectsAndBlocksUntrustedRedirectHosts()
+    {
+        const string validJson = """{"tag_name":"v0.2.6","published_at":"2026-12-26T00:00:00Z"}""";
+
+        var trustedHandler = new MockHttpMessageHandler((req, _) =>
+        {
+            if (req.RequestUri!.AbsoluteUri.EndsWith("/latest", StringComparison.Ordinal))
+            {
+                var redirect = new HttpResponseMessage(System.Net.HttpStatusCode.Found);
+                redirect.Headers.Location = new Uri("https://api.github.com/repos/slPerryRhodan/llm-budget-tracker-win-native/releases/123");
+                return Task.FromResult(redirect);
+            }
+
+            return Task.FromResult(MockHttpMessageHandler.JsonResponse(validJson));
+        });
+        using var trustedClient = new HttpClient(trustedHandler);
+        using var trustedChecker = new UpdateChecker(httpClient: trustedClient);
+        var release = await trustedChecker.FetchLatestReleaseAsync();
+        Assert.Equal("v0.2.6", release.Version);
+        Assert.Equal(2, trustedHandler.RequestedUris.Count);
+
+        var untrustedHandler = new MockHttpMessageHandler((_, _) =>
+        {
+            var redirect = new HttpResponseMessage(System.Net.HttpStatusCode.Found);
+            redirect.Headers.Location = new Uri("https://evil.example.com/release.json");
+            return Task.FromResult(redirect);
+        });
+        using var untrustedClient = new HttpClient(untrustedHandler);
+        using var untrustedChecker = new UpdateChecker(httpClient: untrustedClient);
+        var ex = await Assert.ThrowsAsync<UpdateCheckException>(() => untrustedChecker.FetchLatestReleaseAsync());
+        Assert.Equal(UpdateCheckErrorCode.InvalidUrl, ex.Code);
+    }
+
+    [Fact]
     public async Task UpdateViewModel_CheckNowIgnoresThrottleInstallsAndDismisses()
     {
         var now = new DateTimeOffset(2026, 12, 25, 18, 0, 0, TimeSpan.Zero);

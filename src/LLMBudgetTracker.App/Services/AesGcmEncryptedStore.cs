@@ -33,33 +33,14 @@ public sealed class AesGcmEncryptedStore : IEncryptedStore
         lock (_gate)
         {
             var symKey = GetOrCreateKey();
-            var nonce = RandomNumberGenerator.GetBytes(NonceLength);
-            var ciphertext = new byte[data.Length];
-            var tag = new byte[TagLength];
-
             try
             {
-                using var aes = new AesGcm(symKey, TagLength);
-                aes.Encrypt(nonce, data, ciphertext, tag);
+                EncryptAndWriteLocked(data, key, symKey);
             }
-            catch (Exception ex)
+            finally
             {
-                throw new EncryptedStoreException(
-                    EncryptedStoreErrorCode.EncryptionFailed,
-                    "Failed to encrypt local app data.",
-                    ex);
+                CryptographicOperations.ZeroMemory(symKey);
             }
-
-            var combined = new byte[NonceLength + TagLength + ciphertext.Length];
-            Buffer.BlockCopy(nonce, 0, combined, 0, NonceLength);
-            Buffer.BlockCopy(tag, 0, combined, NonceLength, TagLength);
-            Buffer.BlockCopy(ciphertext, 0, combined, NonceLength + TagLength, ciphertext.Length);
-
-            Directory.CreateDirectory(_storeDirectory);
-            var path = FilePathForKey(key);
-            var tmpPath = path + ".tmp";
-            File.WriteAllBytes(tmpPath, combined);
-            File.Move(tmpPath, path, overwrite: true);
         }
     }
 
@@ -78,33 +59,99 @@ public sealed class AesGcmEncryptedStore : IEncryptedStore
                     EncryptedStoreErrorCode.KeyUnavailable,
                     "Secure local storage is unavailable on this Windows device.");
 
-            var combined = File.ReadAllBytes(path);
-            if (combined.Length < NonceLength + TagLength)
-            {
-                throw new EncryptedStoreException(
-                    EncryptedStoreErrorCode.DecryptionFailed,
-                    "Failed to read local encrypted app data.");
-            }
-
-            var nonce = combined.AsSpan(0, NonceLength);
-            var tag = combined.AsSpan(NonceLength, TagLength);
-            var ciphertext = combined.AsSpan(NonceLength + TagLength);
-            var plaintext = new byte[ciphertext.Length];
-
             try
             {
+                var combined = File.ReadAllBytes(path);
+                if (combined.Length < NonceLength + TagLength)
+                {
+                    throw new EncryptedStoreException(
+                        EncryptedStoreErrorCode.DecryptionFailed,
+                        "Failed to read local encrypted app data.");
+                }
+
+                var nonce = combined.AsSpan(0, NonceLength);
+                var tag = combined.AsSpan(NonceLength, TagLength);
+                var ciphertext = combined.AsSpan(NonceLength + TagLength);
+                var plaintext = new byte[ciphertext.Length];
+                var aad = Encoding.UTF8.GetBytes(key);
+
                 using var aes = new AesGcm(symKey, TagLength);
-                aes.Decrypt(nonce, ciphertext, tag, plaintext);
-                return plaintext;
+                try
+                {
+                    aes.Decrypt(nonce, ciphertext, tag, plaintext, associatedData: aad);
+                    return plaintext;
+                }
+                catch (AuthenticationTagMismatchException)
+                {
+                    // Transparently migrate legacy blobs written before key-bound AAD was introduced.
+                    try
+                    {
+                        aes.Decrypt(nonce, ciphertext, tag, plaintext);
+                    }
+                    catch (Exception ex)
+                    {
+                        throw new EncryptedStoreException(
+                            EncryptedStoreErrorCode.DecryptionFailed,
+                            "Failed to read local encrypted app data.",
+                            ex);
+                    }
+
+                    try
+                    {
+                        EncryptAndWriteLocked(plaintext, key, symKey);
+                    }
+                    catch
+                    {
+                        // Non-fatal migration write failure; plaintext was already decrypted cleanly.
+                    }
+
+                    return plaintext;
+                }
+                catch (Exception ex)
+                {
+                    throw new EncryptedStoreException(
+                        EncryptedStoreErrorCode.DecryptionFailed,
+                        "Failed to read local encrypted app data.",
+                        ex);
+                }
             }
-            catch (Exception ex)
+            finally
             {
-                throw new EncryptedStoreException(
-                    EncryptedStoreErrorCode.DecryptionFailed,
-                    "Failed to read local encrypted app data.",
-                    ex);
+                CryptographicOperations.ZeroMemory(symKey);
             }
         }
+    }
+
+    private void EncryptAndWriteLocked(byte[] data, string key, byte[] symKey)
+    {
+        var nonce = RandomNumberGenerator.GetBytes(NonceLength);
+        var ciphertext = new byte[data.Length];
+        var tag = new byte[TagLength];
+        var aad = Encoding.UTF8.GetBytes(key);
+
+        try
+        {
+            using var aes = new AesGcm(symKey, TagLength);
+            aes.Encrypt(nonce, data, ciphertext, tag, associatedData: aad);
+        }
+        catch (Exception ex)
+        {
+            throw new EncryptedStoreException(
+                EncryptedStoreErrorCode.EncryptionFailed,
+                "Failed to encrypt local app data.",
+                ex);
+        }
+
+        var combined = new byte[NonceLength + TagLength + ciphertext.Length];
+        Buffer.BlockCopy(nonce, 0, combined, 0, NonceLength);
+        Buffer.BlockCopy(tag, 0, combined, NonceLength, TagLength);
+        Buffer.BlockCopy(ciphertext, 0, combined, NonceLength + TagLength, ciphertext.Length);
+
+        Directory.CreateDirectory(_storeDirectory);
+        var path = FilePathForKey(key);
+        var tmpPath = path + ".tmp";
+        File.WriteAllBytes(tmpPath, combined);
+        File.Move(tmpPath, path, overwrite: true);
     }
 
     public void Remove(string key)

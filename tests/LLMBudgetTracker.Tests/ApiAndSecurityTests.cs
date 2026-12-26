@@ -56,6 +56,15 @@ public sealed class ApiAndSecurityTests
         Assert.DoesNotContain("sk-999", plain);
         Assert.Contains("[REDACTED_EMAIL]", plain);
         Assert.Contains("[REDACTED_SECRET]", plain);
+
+        // JSON string leaf values inside non-redacted keys must also be sanitized
+        const string leafJson = """{"user_id":"alice@company.com","message":"Failed with Bearer secretToken12345 and sk-live123456789"}""";
+        var sanitizedLeaf = ResponseSanitizer.Sanitize(leafJson);
+        Assert.DoesNotContain("alice@company.com", sanitizedLeaf);
+        Assert.DoesNotContain("secretToken12345", sanitizedLeaf);
+        Assert.DoesNotContain("sk-live123456789", sanitizedLeaf);
+        Assert.Contains("[REDACTED_EMAIL]", sanitizedLeaf);
+        Assert.Contains("[REDACTED_SECRET]", sanitizedLeaf);
     }
 
     [Fact]

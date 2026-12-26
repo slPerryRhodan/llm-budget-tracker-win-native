@@ -811,6 +811,13 @@ public sealed class AntigravityViewModel : ObservableObject
             }
         }
 
+        var sanitizedBody = string.IsNullOrEmpty(responseBody)
+            ? string.Empty
+            : ResponseSanitizer.Sanitize(responseBody);
+        var sanitizedError = string.IsNullOrEmpty(errorMessage)
+            ? errorMessage
+            : ResponseSanitizer.Sanitize(errorMessage);
+
         _requestLogger.Add(new ApiRequestLog(
             Id: Guid.NewGuid(),
             Timestamp: _now().ToUniversalTime(),
@@ -820,8 +827,8 @@ public sealed class AntigravityViewModel : ObservableObject
             RequestHeaders: new Dictionary<string, string>(),
             RequestQueryParams: new Dictionary<string, string>(),
             StatusCode: errorMessage is null ? 0 : 1,
-            ResponseBody: responseBody,
-            ErrorMessage: errorMessage,
+            ResponseBody: sanitizedBody,
+            ErrorMessage: sanitizedError,
             ExtractedFields: fields));
     }
 

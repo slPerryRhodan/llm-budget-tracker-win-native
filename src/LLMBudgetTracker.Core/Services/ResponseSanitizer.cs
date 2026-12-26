@@ -102,6 +102,9 @@ public static partial class ResponseSanitizer
 
                 return newArr;
 
+            case JsonValue val when val.TryGetValue<string>(out var str):
+                return JsonValue.Create(SanitizePlainText(str));
+
             default:
                 return node?.DeepClone();
         }
@@ -110,7 +113,8 @@ public static partial class ResponseSanitizer
     private static string SanitizePlainText(string text)
     {
         var emailRedacted = EmailRegex().Replace(text, "[REDACTED_EMAIL]");
-        return TokenRegex().Replace(emailRedacted, "[REDACTED_SECRET]");
+        var bearerRedacted = BearerOrKeyRegex().Replace(emailRedacted, "[REDACTED_SECRET]");
+        return TokenRegex().Replace(bearerRedacted, "[REDACTED_SECRET]");
     }
 
     [GeneratedRegex(@"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}", RegexOptions.IgnoreCase)]
@@ -118,4 +122,7 @@ public static partial class ResponseSanitizer
 
     [GeneratedRegex(@"(authorization|x-litellm-api-key|api[_-]?key|token|secret|password)\s*[:=]\s*[^\s,]+", RegexOptions.IgnoreCase)]
     private static partial Regex TokenRegex();
+
+    [GeneratedRegex(@"\b(Bearer\s+[A-Za-z0-9._~+/=-]{8,}|sk-[A-Za-z0-9_-]{8,})\b", RegexOptions.IgnoreCase)]
+    private static partial Regex BearerOrKeyRegex();
 }

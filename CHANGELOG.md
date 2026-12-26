@@ -4,6 +4,21 @@ All notable changes to **LLM Budget Tracker (Windows)** are documented in this f
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.6] - 2026-12-26
+
+### Security
+
+* **Deeper Diagnostic Log Sanitization (`ResponseSanitizer`, `AntigravityViewModel`)**
+  * Updated `ResponseSanitizer` to sanitize JSON string leaf values (redacting embedded email addresses, `Bearer` tokens, and `sk-...` API keys even inside non-secret fields like `user_id` or error messages).
+  * Routed `AntigravityViewModel` CLI diagnostic logs through `ResponseSanitizer.Sanitize(...)`.
+* **AES-256-GCM AAD Binding & Key Buffer Zeroing (`AesGcmEncryptedStore`)**
+  * Bound each encrypted store blob to its logical storage key using AES-256-GCM associated data (AAD) with transparent one-time migration for legacy blobs, and zeroed symmetric key buffers in memory immediately after encryption/decryption.
+* **Updater & Redirect Hardening (`UpdateChecker`, `WindowsUpdateInstaller`)**
+  * Disabled automatic redirects in `UpdateChecker` and validated every redirect hop against `UpdatePolicy.IsTrustedReleaseDownloadUrl`.
+  * Verified `Process.Start` succeeded in `WindowsUpdateInstaller` before shutting down the running instance.
+* **Unit Tests**
+  * Added tests for JSON string leaf redaction and `UpdateChecker` redirect host enforcement.
+
 ## [0.2.5] - 2026-12-26
 
 ### Fixed

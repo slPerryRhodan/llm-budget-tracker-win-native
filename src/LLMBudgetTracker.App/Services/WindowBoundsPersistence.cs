@@ -27,6 +27,11 @@ public static class WindowBoundsPersistence
     private const int DwmwcpRound = 2;
     private const int DwmsbtTransientWindow = 3; // Frosted Acrylic
     private const uint DwmwaColorNone = 0xFFFFFFFE;
+    private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoZOrder = 0x0004;
+    private const uint SwpNoActivate = 0x0010;
+    private const uint MonitorDefaultToNearest = 2;
+    private const int MdtEffectiveDpi = 0;
 
     public static void ApplyWindows11RoundedCorners(Window window)
     {
@@ -115,38 +120,77 @@ public static class WindowBoundsPersistence
 
         window.LocationChanged += (_, _) => SaveBounds();
         window.SizeChanged += (_, _) => SaveBounds();
+        window.Closing += (_, _) => SaveBounds();
     }
 
     /// <summary>
-    /// Positions a flyout popover near the Windows taskbar notification area on the active screen.
+    /// Moves a window to an exact physical pixel origin on any monitor (mixed-DPI safe),
+    /// falling back to target-monitor DIP coordinates if the HWND has not been created yet.
+    /// </summary>
+    public static void MoveWindowPhysical(Window window, int leftPx, int topPx, double targetDpiScale)
+    {
+        var hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd != IntPtr.Zero)
+        {
+            _ = SetWindowPos(hwnd, IntPtr.Zero, leftPx, topPx, 0, 0, SwpNoSize | SwpNoZOrder | SwpNoActivate);
+            return;
+        }
+
+        var scale = targetDpiScale > 0.25 ? targetDpiScale : 1.0;
+        window.Left = leftPx / scale;
+        window.Top = topPx / scale;
+    }
+
+    /// <summary>
+    /// Resolves the effective DPI scale factor (e.g. 1.0, 1.25, 1.5, 2.0) for a given WinForms Screen.
+    /// </summary>
+    public static double GetDpiScaleForScreen(Forms.Screen screen)
+    {
+        try
+        {
+            var center = new NativePoint
+            {
+                X = screen.Bounds.Left + screen.Bounds.Width / 2,
+                Y = screen.Bounds.Top + screen.Bounds.Height / 2
+            };
+            var hMonitor = MonitorFromPoint(center, MonitorDefaultToNearest);
+            if (hMonitor != IntPtr.Zero && GetDpiForMonitor(hMonitor, MdtEffectiveDpi, out var dpiX, out _) == 0 && dpiX >= 96)
+            {
+                return dpiX / 96.0;
+            }
+        }
+        catch
+        {
+        }
+
+        return 1.0;
+    }
+
+    /// <summary>
+    /// Positions a flyout popover near the Windows taskbar notification area on the active screen
+    /// using physical pixel coordinates and the target monitor's DPI scale.
     /// </summary>
     public static void PositionNearTaskbar(Window popover)
     {
         var cursor = Forms.Control.MousePosition;
         var screen = Forms.Screen.FromPoint(cursor);
-        var dpiScale = GetDpiScale(popover);
+        var scale = GetDpiScaleForScreen(screen);
 
-        var workLeft = screen.WorkingArea.Left / dpiScale.X;
-        var workTop = screen.WorkingArea.Top / dpiScale.Y;
-        var workRight = screen.WorkingArea.Right / dpiScale.X;
-        var workBottom = screen.WorkingArea.Bottom / dpiScale.Y;
-        var cursorX = cursor.X / dpiScale.X;
+        var widthDip = popover.ActualWidth > 0 ? popover.ActualWidth : popover.Width;
+        var heightDip = popover.ActualHeight > 0 ? popover.ActualHeight : popover.MaxHeight;
+        var widthPx = Math.Max(1, (int)Math.Round(widthDip * scale));
+        var heightPx = Math.Max(1, (int)Math.Round(heightDip * scale));
+        var marginPx = (int)Math.Round(12.0 * scale);
 
-        const double margin = 12;
-        var width = popover.ActualWidth > 0 ? popover.ActualWidth : popover.Width;
-        var height = popover.ActualHeight > 0 ? popover.ActualHeight : popover.MaxHeight;
+        var (leftPx, topPx) = ScreenPlacementMath.ComputeFlyoutPhysicalOriginNearPoint(
+            cursorPxX: cursor.X,
+            screenPhysicalBounds: ToLayoutRect(screen.Bounds),
+            screenPhysicalWorkArea: ToLayoutRect(screen.WorkingArea),
+            windowPxWidth: widthPx,
+            windowPxHeight: heightPx,
+            marginPx: marginPx);
 
-        // Center horizontally near cursor, clamped within monitor work area
-        var left = Math.Clamp(cursorX - width / 2.0, workLeft + margin, Math.Max(workLeft + margin, workRight - width - margin));
-        // Anchor above bottom taskbar (or below top taskbar if taskbar is on top)
-        var screenTop = screen.Bounds.Top / dpiScale.Y;
-        var isTaskbarTop = workTop > screenTop + 10;
-        var top = isTaskbarTop
-            ? workTop + margin
-            : Math.Max(workTop + margin, workBottom - height - margin);
-
-        popover.Left = left;
-        popover.Top = top;
+        MoveWindowPhysical(popover, leftPx, topPx, scale);
     }
 
     /// <summary>
@@ -155,50 +199,33 @@ public static class WindowBoundsPersistence
     /// </summary>
     public static void PositionNearRect(Window popover, Rect anchorDip)
     {
-        var dpiScale = GetDpiScale(popover);
+        var sourceScale = GetDpiScale(popover);
+        var anchorPhys = new LayoutRect(
+            anchorDip.Left * sourceScale.X,
+            anchorDip.Top * sourceScale.Y,
+            anchorDip.Width * sourceScale.X,
+            anchorDip.Height * sourceScale.Y);
         var centerPx = new System.Drawing.Point(
-            (int)((anchorDip.Left + anchorDip.Width / 2.0) * dpiScale.X),
-            (int)((anchorDip.Top + anchorDip.Height / 2.0) * dpiScale.Y));
+            (int)Math.Round(anchorPhys.CenterX),
+            (int)Math.Round(anchorPhys.CenterY));
         var screen = Forms.Screen.FromPoint(centerPx);
+        var scale = GetDpiScaleForScreen(screen);
 
-        var workLeft = screen.WorkingArea.Left / dpiScale.X;
-        var workTop = screen.WorkingArea.Top / dpiScale.Y;
-        var workRight = screen.WorkingArea.Right / dpiScale.X;
-        var workBottom = screen.WorkingArea.Bottom / dpiScale.Y;
-        var screenTop = screen.Bounds.Top / dpiScale.Y;
+        var widthDip = popover.ActualWidth > 0 ? popover.ActualWidth : popover.Width;
+        var heightDip = popover.ActualHeight > 0 ? popover.ActualHeight : popover.MaxHeight;
+        var widthPx = Math.Max(1, (int)Math.Round(widthDip * scale));
+        var heightPx = Math.Max(1, (int)Math.Round(heightDip * scale));
+        var marginPx = (int)Math.Round(10.0 * scale);
 
-        const double margin = 10;
-        var width = popover.ActualWidth > 0 ? popover.ActualWidth : popover.Width;
-        var height = popover.ActualHeight > 0 ? popover.ActualHeight : popover.MaxHeight;
+        var (leftPx, topPx) = ScreenPlacementMath.ComputeFlyoutPhysicalOriginNearRect(
+            anchorPhysicalRect: anchorPhys,
+            screenPhysicalBounds: ToLayoutRect(screen.Bounds),
+            screenPhysicalWorkArea: ToLayoutRect(screen.WorkingArea),
+            windowPxWidth: widthPx,
+            windowPxHeight: heightPx,
+            marginPx: marginPx);
 
-        var anchorCenterX = anchorDip.Left + anchorDip.Width / 2.0;
-        var left = Math.Clamp(
-            anchorCenterX - width / 2.0,
-            workLeft + margin,
-            Math.Max(workLeft + margin, workRight - width - margin));
-
-        var isTaskbarTop = workTop > screenTop + 10;
-        double top;
-        if (isTaskbarTop && anchorDip.Top <= workTop + 8)
-        {
-            top = Math.Max(workTop + margin, anchorDip.Bottom + margin);
-        }
-        else if (anchorDip.Top >= workBottom - 8)
-        {
-            // Anchored on bottom taskbar
-            top = Math.Max(workTop + margin, workBottom - height - margin);
-        }
-        else
-        {
-            // Floating anchor: prefer opening above if enough room, otherwise below
-            var aboveTop = anchorDip.Top - height - margin;
-            top = aboveTop >= workTop + margin
-                ? aboveTop
-                : Math.Min(Math.Max(workTop + margin, anchorDip.Bottom + margin), Math.Max(workTop + margin, workBottom - height - margin));
-        }
-
-        popover.Left = left;
-        popover.Top = top;
+        MoveWindowPhysical(popover, leftPx, topPx, scale);
     }
 
     public const double DefaultFloatingWidgetWidth = 118;
@@ -239,16 +266,17 @@ public static class WindowBoundsPersistence
 
     public static void SnapFloatingWidgetToScreenEdges(Window widget, double snapThreshold = 14, double edgeMargin = 6)
     {
-        var dpiScale = GetDpiScale(widget);
+        var windowDpi = GetDpiScale(widget);
         var centerPx = new System.Drawing.Point(
-            (int)((widget.Left + widget.Width / 2.0) * dpiScale.X),
-            (int)((widget.Top + widget.Height / 2.0) * dpiScale.Y));
+            (int)Math.Round((widget.Left + widget.Width / 2.0) * windowDpi.X),
+            (int)Math.Round((widget.Top + widget.Height / 2.0) * windowDpi.Y));
         var screen = Forms.Screen.FromPoint(centerPx);
+        var scale = GetDpiScaleForScreen(screen);
 
-        var workLeft = screen.WorkingArea.Left / dpiScale.X;
-        var workTop = screen.WorkingArea.Top / dpiScale.Y;
-        var workRight = screen.WorkingArea.Right / dpiScale.X;
-        var workBottom = screen.WorkingArea.Bottom / dpiScale.Y;
+        var workLeft = screen.WorkingArea.Left / scale;
+        var workTop = screen.WorkingArea.Top / scale;
+        var workRight = screen.WorkingArea.Right / scale;
+        var workBottom = screen.WorkingArea.Bottom / scale;
 
         var left = widget.Left;
         var top = widget.Top;
@@ -351,9 +379,20 @@ public static class WindowBoundsPersistence
 
     private static bool IsVisibleOnAnyScreen(double left, double top, double width, double height)
     {
-        var rect = new System.Drawing.Rectangle((int)left, (int)top, (int)Math.Max(width, 50), (int)Math.Max(height, 50));
-        return Forms.Screen.AllScreens.Any(s => s.WorkingArea.IntersectsWith(rect));
+        var monitors = Forms.Screen.AllScreens
+            .Select(s => new MonitorMetrics(
+                ToLayoutRect(s.Bounds),
+                ToLayoutRect(s.WorkingArea),
+                GetDpiScaleForScreen(s)))
+            .ToList();
+
+        return ScreenPlacementMath.IsDipRectVisibleOnMonitors(
+            new LayoutRect(left, top, Math.Max(width, 50), Math.Max(height, 50)),
+            monitors);
     }
+
+    private static LayoutRect ToLayoutRect(System.Drawing.Rectangle r) =>
+        new(r.Left, r.Top, r.Width, r.Height);
 
     private static (double X, double Y) GetDpiScale(Visual visual)
     {
@@ -365,6 +404,22 @@ public static class WindowBoundsPersistence
 
         return (1.0, 1.0);
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromPoint(NativePoint pt, uint dwFlags);
+
+    [DllImport("shcore.dll")]
+    private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int pvAttribute, int cbAttribute);

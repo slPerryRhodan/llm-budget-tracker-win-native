@@ -1,7 +1,8 @@
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
-using System.Windows.Media;
+using LLMBudgetTracker.App.Services;
+using LLMBudgetTracker.Core.Models;
 using Forms = System.Windows.Forms;
 
 namespace LLMBudgetTracker.App.Views;
@@ -61,55 +62,29 @@ public partial class TrayTooltipWindow : Window
     private void PositionAtScreenPoint(System.Drawing.Point anchorScreenPt)
     {
         var screen = Forms.Screen.FromPoint(anchorScreenPt);
-        var dpi = VisualTreeHelper.GetDpi(this);
-        var scaleX = dpi.DpiScaleX > 0 ? dpi.DpiScaleX : 1.0;
-        var scaleY = dpi.DpiScaleY > 0 ? dpi.DpiScaleY : 1.0;
+        var scale = WindowBoundsPersistence.GetDpiScaleForScreen(screen);
 
-        var screenLeft = screen.Bounds.Left / scaleX;
-        var screenTop = screen.Bounds.Top / scaleY;
-        var screenRight = screen.Bounds.Right / scaleX;
-        var screenBottom = screen.Bounds.Bottom / scaleY;
-        var workBottom = screen.WorkingArea.Bottom / scaleY;
-        var workTop = screen.WorkingArea.Top / scaleY;
+        var widthDip = ActualWidth > 0 ? ActualWidth : 220;
+        var heightDip = ActualHeight > 0 ? ActualHeight : 120;
+        var widthPx = Math.Max(1, (int)Math.Round(widthDip * scale));
+        var heightPx = Math.Max(1, (int)Math.Round(heightDip * scale));
+        var edgeMarginPx = (int)Math.Round(6.0 * scale);
+        var cursorOffsetPx = (int)Math.Round(18.0 * scale);
 
-        var cursorX = anchorScreenPt.X / scaleX;
-        var cursorY = anchorScreenPt.Y / scaleY;
+        var bounds = new LayoutRect(screen.Bounds.Left, screen.Bounds.Top, screen.Bounds.Width, screen.Bounds.Height);
+        var work = new LayoutRect(screen.WorkingArea.Left, screen.WorkingArea.Top, screen.WorkingArea.Width, screen.WorkingArea.Height);
 
-        var width = ActualWidth > 0 ? ActualWidth : 220;
-        var height = ActualHeight > 0 ? ActualHeight : 120;
+        var (leftPx, topPx) = ScreenPlacementMath.ComputeTooltipPhysicalOrigin(
+            cursorPxX: anchorScreenPt.X,
+            cursorPxY: anchorScreenPt.Y,
+            screenPhysicalBounds: bounds,
+            screenPhysicalWorkArea: work,
+            tooltipPxWidth: widthPx,
+            tooltipPxHeight: heightPx,
+            edgeMarginPx: edgeMarginPx,
+            cursorOffsetPx: cursorOffsetPx);
 
-        const double edgeMargin = 6;
-        const double cursorOffset = 18;
-
-        var left = Math.Clamp(
-            cursorX - width / 2.0,
-            screenLeft + edgeMargin,
-            Math.Max(screenLeft + edgeMargin, screenRight - width - edgeMargin));
-
-        // Prefer placing above the taskbar or hovered icon; flip below if near the top edge.
-        double top;
-        if (cursorY >= workBottom - 4)
-        {
-            // Cursor is on a bottom taskbar
-            top = workBottom - height - 4;
-        }
-        else if (cursorY <= workTop + 4 && workTop > screenTop + 10)
-        {
-            // Cursor is on a top taskbar
-            top = workTop + 4;
-        }
-        else
-        {
-            // Cursor is inside the overflow flyout or vertical taskbar
-            top = cursorY - height - cursorOffset;
-            if (top < screenTop + edgeMargin)
-            {
-                top = Math.Min(screenBottom - height - edgeMargin, cursorY + cursorOffset);
-            }
-        }
-
-        Left = left;
-        Top = Math.Clamp(top, screenTop + edgeMargin, Math.Max(screenTop + edgeMargin, screenBottom - height - edgeMargin));
+        WindowBoundsPersistence.MoveWindowPhysical(this, leftPx, topPx, scale);
     }
 
     [DllImport("user32.dll", EntryPoint = "GetWindowLong")]

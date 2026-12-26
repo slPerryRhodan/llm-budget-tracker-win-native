@@ -339,19 +339,28 @@ public partial class DashboardWindow : Window
             topLine.Children.Add(new TextBlock { Text = part.Name, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis });
             row.Children.Add(topLine);
 
+            var clampedFraction = Math.Clamp(fraction, 0.0, 1.0);
             var barGrid = new Grid { Height = 7 };
             barGrid.Children.Add(new Border
             {
                 CornerRadius = new CornerRadius(3.5),
                 Background = new SolidColorBrush(MediaColor.FromArgb(40, 128, 128, 128))
             });
-            barGrid.Children.Add(new Border
+            if (clampedFraction > 0.001)
             {
-                CornerRadius = new CornerRadius(3.5),
-                Background = accentBrush,
-                HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
-                Width = 620 * fraction
-            });
+                var fillGrid = new Grid();
+                fillGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(clampedFraction, GridUnitType.Star) });
+                fillGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(0.0, 1.0 - clampedFraction), GridUnitType.Star) });
+
+                var fillBar = new Border
+                {
+                    CornerRadius = new CornerRadius(3.5),
+                    Background = accentBrush
+                };
+                Grid.SetColumn(fillBar, 0);
+                fillGrid.Children.Add(fillBar);
+                barGrid.Children.Add(fillGrid);
+            }
             row.Children.Add(barGrid);
             ModelSharePanel.Children.Add(row);
         }

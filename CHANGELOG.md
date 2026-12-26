@@ -4,6 +4,19 @@ All notable changes to **LLM Budget Tracker (Windows)** are documented in this f
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.5] - 2026-12-26
+
+### Fixed
+
+* **Multi-Monitor & Mixed-DPI Window Positioning (`WindowBoundsPersistence`, `TrayTooltipWindow`)**
+  * Added per-monitor effective DPI resolution (`MonitorFromPoint` + `GetDpiForMonitor`) and pure `ScreenPlacementMath` geometry helpers so saved bounds validation (`IsVisibleOnAnyScreen`) compares DIPs against per-monitor DIP work areas instead of raw physical pixels.
+  * Updated `PositionNearTaskbar`, `PositionNearRect`, and `TrayTooltipWindow.PositionAtScreenPoint` to calculate clamped physical pixel coordinates on the target display and position via `SetWindowPos`, eliminating cross-DPI offset drift on mixed-DPI multi-monitor setups.
+  * Ensured `DashboardWindow` persists final bounds on `Closing`.
+* **Responsive Dashboard Model Share Bars**
+  * Replaced the hardcoded `620 * fraction` bar width in `DashboardWindow` with a responsive star-width proportional `Grid` matching `PopoverWindow`, preventing overflow at minimum window width and properly filling wide/maximized windows.
+* **Unit Tests**
+  * Added `ScreenPlacementTests` covering high-DPI visibility validation, mixed-DPI multi-monitor clamping, and bottom/top taskbar tooltip placement.
+
 ## [0.2.4] - 2026-12-26
 
 ### Changed

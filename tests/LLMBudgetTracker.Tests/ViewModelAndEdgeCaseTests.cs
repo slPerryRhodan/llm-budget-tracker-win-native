@@ -130,4 +130,114 @@ public sealed class ViewModelAndEdgeCaseTests
         Assert.False(secrets.IsConfigured);
         Assert.True(lifecycle.Relaunched);
     }
+
+    [Fact]
+    public async Task RequestLogger_ConcurrentAddAndSnapshot_IsThreadSafeAndCapsEntries()
+    {
+        var now = new DateTimeOffset(2026, 5, 1, 12, 0, 0, TimeSpan.Zero);
+        var store = new InMemoryEncryptedStore();
+        using var logger = new RequestLogger(store, () => now);
+
+        var tasks = Enumerable.Range(0, 16).Select(worker => Task.Run(() =>
+        {
+            for (var i = 0; i < 15; i++)
+            {
+                logger.Add(new ApiRequestLog(
+                    Guid.NewGuid(),
+                    now.AddSeconds(-i),
+                    $"/w{worker}/{i}",
+                    $"https://x/w{worker}/{i}",
+                    "GET",
+                    null,
+                    null,
+                    200,
+                    "{}",
+                    null,
+                    []));
+                _ = logger.GetSnapshot();
+            }
+        }));
+
+        await Task.WhenAll(tasks);
+
+        var snapshot = logger.GetSnapshot();
+        Assert.Equal(100, snapshot.Count);
+    }
+
+    [Fact]
+    public async Task ViewModels_ConcurrentRefreshAndUpdateCheck_ExecuteSingleFlight()
+    {
+        var now = new DateTimeOffset(2026, 5, 1, 12, 0, 0, TimeSpan.Zero);
+        var settings = new InMemorySettingsStore();
+        var secrets = new InMemorySecretStore();
+        secrets.Save("sk-secret");
+        var encrypted = new InMemoryEncryptedStore();
+        using var net = new FakeNetworkMonitor(connected: true);
+        var lifecycle = new FakeLifecycleService();
+
+        var budgetCalls = 0;
+        var budgetGate = new TaskCompletionSource();
+        var handler = new MockHttpMessageHandler(async (req, _) =>
+        {
+            if (req.RequestUri!.AbsolutePath.EndsWith("/key/info", StringComparison.Ordinal))
+            {
+                Interlocked.Increment(ref budgetCalls);
+                await budgetGate.Task;
+                return MockHttpMessageHandler.JsonResponse("""{"info":{"spend":10,"max_budget":100}}""");
+            }
+
+            return MockHttpMessageHandler.JsonResponse("""{"user_id":"u1","spend":10,"max_budget":100}""");
+        });
+        using var client = new HttpClient(handler);
+        using var api = new ApiService(client, () => now);
+        using var budgetVm = new BudgetViewModel(settings, secrets, encrypted, net, lifecycle, api: api, now: () => now, startTimerImmediately: false)
+        {
+            EndpointUrl = "https://proxy.example.com"
+        };
+
+        var t1 = budgetVm.RefreshAsync();
+        var t2 = budgetVm.RefreshAsync();
+        var t3 = budgetVm.RefreshAsync();
+        budgetGate.SetResult();
+        await Task.WhenAll(t1, t2, t3);
+        Assert.Equal(1, budgetCalls);
+
+        // Antigravity single-flight
+        var agGate = new TaskCompletionSource();
+        var cli = new FakeAntigravityCliClient
+        {
+            UsageHandler = async (_, _) =>
+            {
+                await agGate.Task;
+                var snap = new AntigravityUsageSnapshot(now, "", [], "Gemini Neon (High)");
+                return new AntigravityCliUsageResult(snap, "{}", @"C:\tools\agy.exe");
+            }
+        };
+        var agVm = new AntigravityViewModel(settings, encrypted, cli, budgetVm.DevMode, budgetVm.RequestLogger, now: () => now)
+        {
+            IsEnabled = true
+        };
+        var a1 = agVm.RefreshAsync();
+        var a2 = agVm.RefreshAsync();
+        agGate.SetResult();
+        await Task.WhenAll(a1, a2);
+        Assert.Equal(1, cli.UsageCalls);
+
+        // UpdateViewModel single-flight
+        var updGate = new TaskCompletionSource();
+        var checker = new FakeUpdateChecker
+        {
+            Handler = async _ =>
+            {
+                await updGate.Task;
+                return new ReleaseInfo("v0.3.0", now.AddHours(-1));
+            }
+        };
+        using var updVm = new UpdateViewModel(settings, checker: checker, currentVersion: "0.2.3", now: () => now);
+        var u1 = updVm.CheckNowAsync();
+        var u2 = updVm.CheckNowAsync();
+        updGate.SetResult();
+        await Task.WhenAll(u1, u2);
+        Assert.Equal(1, checker.CallCount);
+    }
 }

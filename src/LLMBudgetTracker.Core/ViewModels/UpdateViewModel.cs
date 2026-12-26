@@ -26,9 +26,13 @@ public sealed class UpdateViewModel : ObservableObject, IDisposable
     private double? _installProgress;
     private string? _statusMessage;
     private bool _isStatusError;
+    private readonly SemaphoreSlim _checkGate = new(1, 1);
+    private readonly SemaphoreSlim _installGate = new(1, 1);
+    private readonly object _scheduleLock = new();
     private CancellationTokenSource? _scheduleCts;
     private DateTimeOffset? _lastReachabilityRetry;
     private bool _hasStarted;
+    private bool _disposed;
 
     public UpdateViewModel(
         ISettingsStore settings,
@@ -161,13 +165,14 @@ public sealed class UpdateViewModel : ObservableObject, IDisposable
             return new UpdateInstallResult(UpdateInstallOutcome.Failed, "No update is currently available.");
         }
 
-        if (IsInstalling)
+        if (!_installGate.Wait(0))
         {
             return new UpdateInstallResult(UpdateInstallOutcome.Failed, "An update is already in progress.");
         }
 
         if (_installer is null)
         {
+            _installGate.Release();
             var err = "Automatic installer is not available on this platform.";
             IsStatusError = true;
             StatusMessage = err;
@@ -212,6 +217,7 @@ public sealed class UpdateViewModel : ObservableObject, IDisposable
         {
             IsInstalling = false;
             InstallProgress = null;
+            _installGate.Release();
         }
     }
 
@@ -231,8 +237,11 @@ public sealed class UpdateViewModel : ObservableObject, IDisposable
         }
         else
         {
-            _scheduleCts?.Cancel();
-            _scheduleCts = null;
+            lock (_scheduleLock)
+            {
+                _scheduleCts?.Cancel();
+                _scheduleCts = null;
+            }
         }
 
         Reevaluate();
@@ -240,9 +249,14 @@ public sealed class UpdateViewModel : ObservableObject, IDisposable
 
     private void StartSchedule(bool checkImmediatelyOnStart)
     {
-        _scheduleCts?.Cancel();
-        var cts = new CancellationTokenSource();
-        _scheduleCts = cts;
+        CancellationTokenSource cts;
+        lock (_scheduleLock)
+        {
+            if (_disposed) return;
+            _scheduleCts?.Cancel();
+            cts = new CancellationTokenSource();
+            _scheduleCts = cts;
+        }
 
         _ = Task.Run(async () =>
         {
@@ -271,6 +285,18 @@ public sealed class UpdateViewModel : ObservableObject, IDisposable
             catch (OperationCanceledException)
             {
             }
+            finally
+            {
+                lock (_scheduleLock)
+                {
+                    if (ReferenceEquals(_scheduleCts, cts))
+                    {
+                        _scheduleCts = null;
+                    }
+                }
+
+                cts.Dispose();
+            }
         });
     }
 
@@ -289,7 +315,7 @@ public sealed class UpdateViewModel : ObservableObject, IDisposable
 
     private async Task PerformCheckAsync(DateTimeOffset now, bool isManual, CancellationToken cancellationToken)
     {
-        if (IsChecking || IsInstalling) return;
+        if (IsInstalling || !_checkGate.Wait(0)) return;
         IsChecking = true;
         if (isManual)
         {
@@ -336,6 +362,7 @@ public sealed class UpdateViewModel : ObservableObject, IDisposable
         finally
         {
             IsChecking = false;
+            _checkGate.Release();
         }
     }
 
@@ -384,8 +411,14 @@ public sealed class UpdateViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
-        _scheduleCts?.Cancel();
-        _scheduleCts?.Dispose();
+        lock (_scheduleLock)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _scheduleCts?.Cancel();
+            _scheduleCts = null;
+        }
+
         if (_networkMonitor is not null)
         {
             _networkMonitor.BecameReachable -= HandleBecameReachable;

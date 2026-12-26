@@ -47,9 +47,12 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
     private PacingInfo? _pacingInfo;
     private DateTimeOffset? _rateLimitedUntil;
 
-    private IReadOnlyList<DailySpendAmount>? _cachedDailySpend;
-    private IReadOnlyList<DailySpendAmount>? _cachedSafeSpendLine;
+    private volatile IReadOnlyList<DailySpendAmount>? _cachedDailySpend;
+    private volatile IReadOnlyList<DailySpendAmount>? _cachedSafeSpendLine;
+    private readonly SemaphoreSlim _refreshGate = new(1, 1);
+    private readonly object _timerLock = new();
     private CancellationTokenSource? _timerCts;
+    private bool _disposed;
 
     public DevModeSettings DevMode { get; }
     public RequestLogger RequestLogger { get; }
@@ -669,8 +672,10 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
     {
         get
         {
-            if (_cachedDailySpend is not null) return _cachedDailySpend;
-            var grouped = SpendLogs
+            var cached = _cachedDailySpend;
+            if (cached is not null) return cached;
+            var logs = SpendLogs;
+            var grouped = logs
                 .GroupBy(l => l.StartTime.ToLocalTime().Date)
                 .OrderBy(g => g.Key)
                 .Select(g => new DailySpendAmount(
@@ -689,14 +694,16 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
     {
         get
         {
-            if (_cachedSafeSpendLine is not null) return _cachedSafeSpendLine;
-            _cachedSafeSpendLine = BudgetPeriod.SafeSpendLine(
+            var cached = _cachedSafeSpendLine;
+            if (cached is not null) return cached;
+            var computed = BudgetPeriod.SafeSpendLine(
                 BudgetInfo,
                 DailySpend,
                 CurrentPeriodStart,
                 _now(),
                 TimeZoneInfo.Local);
-            return _cachedSafeSpendLine;
+            _cachedSafeSpendLine = computed;
+            return computed;
         }
     }
 
@@ -820,7 +827,7 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
             return;
         }
 
-        if (IsLoading) return;
+        if (!_refreshGate.Wait(0)) return;
 
         AppState = InProgressState();
         IsLoading = true;
@@ -845,6 +852,7 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
         finally
         {
             IsLoading = false;
+            _refreshGate.Release();
         }
     }
 
@@ -951,9 +959,14 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
 
     public void StartTimer()
     {
-        _timerCts?.Cancel();
-        var cts = new CancellationTokenSource();
-        _timerCts = cts;
+        CancellationTokenSource cts;
+        lock (_timerLock)
+        {
+            if (_disposed) return;
+            _timerCts?.Cancel();
+            cts = new CancellationTokenSource();
+            _timerCts = cts;
+        }
 
         _ = Task.Run(async () =>
         {
@@ -982,6 +995,18 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
             }
             catch (OperationCanceledException)
             {
+            }
+            finally
+            {
+                lock (_timerLock)
+                {
+                    if (ReferenceEquals(_timerCts, cts))
+                    {
+                        _timerCts = null;
+                    }
+                }
+
+                cts.Dispose();
             }
         });
     }
@@ -1369,11 +1394,18 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        lock (_timerLock)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _timerCts?.Cancel();
+            _timerCts = null;
+        }
+
         DevMode.PropertyChanged -= OnDevModePropertyChanged;
-        _timerCts?.Cancel();
-        _timerCts?.Dispose();
         _networkMonitor.BecameReachable -= OnBecameReachable;
         _networkMonitor.BecameUnreachable -= OnBecameUnreachable;
+        RequestLogger.Dispose();
         _api.Dispose();
     }
 }

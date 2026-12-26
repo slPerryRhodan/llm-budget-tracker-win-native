@@ -26,6 +26,8 @@ public sealed class AntigravityViewModel : ObservableObject
     private readonly Func<DateTimeOffset> _now;
     private readonly DiagnosticLoggingMode _diagnosticLoggingMode;
     private readonly AntigravityNotificationEvaluator _notificationEvaluator = new();
+    private readonly SemaphoreSlim _refreshGate = new(1, 1);
+    private readonly SemaphoreSlim _modelsGate = new(1, 1);
 
     private bool _isEnabled;
     private string _cliPath;
@@ -320,7 +322,7 @@ public sealed class AntigravityViewModel : ObservableObject
             return;
         }
 
-        if (IsLoading) return;
+        if (!_refreshGate.Wait(0)) return;
 
         AppState = Snapshot is null ? AppLoadState.Loading : AppLoadState.Refreshing;
         IsLoading = true;
@@ -379,19 +381,20 @@ public sealed class AntigravityViewModel : ObservableObject
         finally
         {
             IsLoading = false;
+            _refreshGate.Release();
         }
     }
 
     public async Task LoadModelsAsync(CancellationToken cancellationToken = default)
     {
-        if (IsLoadingModels) return;
-
         if (_devMode.IsEnabled)
         {
             AvailableModels = BuildDevModels();
             ModelsError = null;
             return;
         }
+
+        if (!_modelsGate.Wait(0)) return;
 
         IsLoadingModels = true;
         ModelsError = null;
@@ -416,6 +419,7 @@ public sealed class AntigravityViewModel : ObservableObject
         finally
         {
             IsLoadingModels = false;
+            _modelsGate.Release();
         }
     }
 

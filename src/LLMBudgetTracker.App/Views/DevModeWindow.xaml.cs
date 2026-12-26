@@ -126,10 +126,10 @@ public partial class DevModeWindow : Window
 
     private void RefreshLogList()
     {
-        var items = _viewModel.RequestLogger.Logs
+        var items = _viewModel.RequestLogger.GetSnapshot()
             .Select(log => new LogListItem(
                 log,
-                $"{log.Timestamp.ToLocalTime():HH:mm:ss}  [{(log.StatusCode?.ToString() ?? "ERR")}] {log.Endpoint}"))
+                $"{log.Timestamp.ToLocalTime():HH:mm:ss}  [{(log.StatusCode?.ToString(CultureInfo.InvariantCulture) ?? "ERR")}] {log.Endpoint}"))
             .ToList();
         LogListBox.ItemsSource = items;
         LogListBox.DisplayMemberPath = nameof(LogListItem.Label);

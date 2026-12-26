@@ -5,7 +5,7 @@ using LLMBudgetTracker.Core.Models;
 
 namespace LLMBudgetTracker.Core.Services;
 
-public sealed class RequestLogger : ObservableObject
+public sealed class RequestLogger : ObservableObject, IDisposable
 {
     private const string Key = StorageKeys.DevLog.Requests;
     private static readonly TimeSpan MaxAge = TimeSpan.FromHours(24);
@@ -13,7 +13,9 @@ public sealed class RequestLogger : ObservableObject
 
     private readonly IEncryptedStore _store;
     private readonly Func<DateTimeOffset> _now;
+    private readonly object _gate = new();
     private CancellationTokenSource? _saveCts;
+    private bool _disposed;
 
     public ObservableCollection<ApiRequestLog> Logs { get; } = [];
 
@@ -24,27 +26,43 @@ public sealed class RequestLogger : ObservableObject
         Load();
     }
 
+    public IReadOnlyList<ApiRequestLog> GetSnapshot()
+    {
+        lock (_gate)
+        {
+            return Logs.ToList();
+        }
+    }
+
     public void Add(ApiRequestLog log)
     {
-        PruneOld();
-        Logs.Insert(0, log);
-        while (Logs.Count > MaxEntries)
+        lock (_gate)
         {
-            Logs.RemoveAt(Logs.Count - 1);
-        }
+            if (_disposed) return;
+            PruneOldLocked();
+            Logs.Insert(0, log);
+            while (Logs.Count > MaxEntries)
+            {
+                Logs.RemoveAt(Logs.Count - 1);
+            }
 
-        ScheduleSave();
+            ScheduleSaveLocked();
+        }
     }
 
     public void Clear()
     {
-        _saveCts?.Cancel();
-        _saveCts = null;
-        Logs.Clear();
+        lock (_gate)
+        {
+            _saveCts?.Cancel();
+            _saveCts = null;
+            Logs.Clear();
+        }
+
         _store.Remove(Key);
     }
 
-    private void PruneOld()
+    private void PruneOldLocked()
     {
         var cutoff = _now() - MaxAge;
         var kept = Logs
@@ -60,7 +78,7 @@ public sealed class RequestLogger : ObservableObject
         }
     }
 
-    private void ScheduleSave()
+    private void ScheduleSaveLocked()
     {
         _saveCts?.Cancel();
         var cts = new CancellationTokenSource();
@@ -80,7 +98,30 @@ public sealed class RequestLogger : ObservableObject
             catch (OperationCanceledException)
             {
             }
+            finally
+            {
+                lock (_gate)
+                {
+                    if (ReferenceEquals(_saveCts, cts))
+                    {
+                        _saveCts = null;
+                    }
+                }
+
+                cts.Dispose();
+            }
         });
+    }
+
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _saveCts?.Cancel();
+            _saveCts = null;
+        }
     }
 
     private void Load()

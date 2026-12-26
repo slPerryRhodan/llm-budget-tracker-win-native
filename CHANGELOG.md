@@ -4,6 +4,18 @@ All notable changes to **LLM Budget Tracker (Windows)** are documented in this f
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.3] - 2026-12-26
+
+### Fixed
+
+* **Thread-Safe Diagnostic Logging (`RequestLogger`)**
+  * Synchronized `RequestLogger` collection access with a dedicated lock, added `GetSnapshot()` for lock-safe reads in `DevModeWindow`, and implemented `IDisposable` with race-free disposal of debounced save `CancellationTokenSource`s.
+* **Atomic Single-Flight Refresh & Update Guards**
+  * Replaced non-atomic `IsLoading` / `IsChecking` / `IsInstalling` boolean checks with `SemaphoreSlim` single-flight gates across `BudgetViewModel.RefreshAsync`, `AntigravityViewModel.RefreshAsync` / `LoadModelsAsync`, and `UpdateViewModel.PerformCheckAsync` / `InstallUpdateAsync`.
+  * Made `BudgetViewModel` cached daily-spend projections thread-safe and ensured timer/scheduler `CancellationTokenSource`s are always cleanly disposed when restarted or torn down.
+* **Unit Tests**
+  * Added concurrency tests verifying multi-threaded `RequestLogger` safety and single-flight gating across all three ViewModels.
+
 ## [0.2.2] - 2026-12-25
 
 ### Added

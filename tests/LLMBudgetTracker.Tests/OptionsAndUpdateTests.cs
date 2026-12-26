@@ -86,11 +86,38 @@ public sealed class OptionsAndUpdateTests
         }
         """;
 
-        var info = UpdateChecker.DecodeRelease(Encoding.UTF8.GetBytes(json));
+        var info = UpdateChecker.DecodeRelease(Encoding.UTF8.GetBytes(json), System.Runtime.InteropServices.Architecture.X64);
         Assert.Equal("v0.2.2", info.Version);
         Assert.Equal("LLMBudgetTracker-Setup-0.2.2.exe", info.InstallerAssetName);
         Assert.NotNull(info.InstallerDownloadUrl);
         Assert.NotNull(info.ChecksumsDownloadUrl);
+
+        // ARM64 architecture selects the matching -arm64.exe installer when available
+        const string multiArchJson = """
+        {
+          "tag_name": "v0.2.8",
+          "published_at": "2026-12-26T00:00:00Z",
+          "html_url": "https://github.com/slPerryRhodan/llm-budget-tracker-win-native/releases/tag/v0.2.8",
+          "assets": [
+            {
+              "name": "LLMBudgetTracker-Setup-0.2.8.exe",
+              "browser_download_url": "https://github.com/slPerryRhodan/llm-budget-tracker-win-native/releases/download/v0.2.8/LLMBudgetTracker-Setup-0.2.8.exe"
+            },
+            {
+              "name": "LLMBudgetTracker-Setup-0.2.8-arm64.exe",
+              "browser_download_url": "https://github.com/slPerryRhodan/llm-budget-tracker-win-native/releases/download/v0.2.8/LLMBudgetTracker-Setup-0.2.8-arm64.exe"
+            },
+            {
+              "name": "SHA256SUMS.txt",
+              "browser_download_url": "https://github.com/slPerryRhodan/llm-budget-tracker-win-native/releases/download/v0.2.8/SHA256SUMS.txt"
+            }
+          ]
+        }
+        """;
+        var x64Info = UpdateChecker.DecodeRelease(Encoding.UTF8.GetBytes(multiArchJson), System.Runtime.InteropServices.Architecture.X64);
+        var arm64Info = UpdateChecker.DecodeRelease(Encoding.UTF8.GetBytes(multiArchJson), System.Runtime.InteropServices.Architecture.Arm64);
+        Assert.Equal("LLMBudgetTracker-Setup-0.2.8.exe", x64Info.InstallerAssetName);
+        Assert.Equal("LLMBudgetTracker-Setup-0.2.8-arm64.exe", arm64Info.InstallerAssetName);
 
         // Untrusted HTTP asset URL must be stripped
         const string badJson = """

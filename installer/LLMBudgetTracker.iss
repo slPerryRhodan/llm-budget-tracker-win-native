@@ -3,7 +3,17 @@
 #define MyAppURL "https://github.com/slPerryRhodan/llm-budget-tracker-win-native"
 #define MyAppExeName "LLMBudgetTracker.exe"
 #ifndef MyAppVersion
-  #define MyAppVersion "0.2.7"
+  #define MyAppVersion "0.2.8"
+#endif
+#ifndef MyAppArch
+  #define MyAppArch "x64"
+#endif
+#if MyAppArch == "arm64"
+  #define MyAppOutputBase "LLMBudgetTracker-Setup-" + MyAppVersion + "-arm64"
+  #define MyAppArchMode "arm64"
+#else
+  #define MyAppOutputBase "LLMBudgetTracker-Setup-" + MyAppVersion
+  #define MyAppArchMode "x64compatible"
 #endif
 #ifndef PublishDir
   #define PublishDir "..\publish\win-x64"
@@ -22,12 +32,12 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 OutputDir=Output
-OutputBaseFilename=LLMBudgetTracker-Setup-{#MyAppVersion}
+OutputBaseFilename={#MyAppOutputBase}
 SetupIconFile=..\src\LLMBudgetTracker.App\Assets\AppIcon.ico
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-ArchitecturesInstallIn64BitMode=x64compatible
+ArchitecturesInstallIn64BitMode={#MyAppArchMode}
 CloseApplications=yes
 RestartApplications=no
 

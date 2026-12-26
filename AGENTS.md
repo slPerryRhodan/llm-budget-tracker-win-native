@@ -8,7 +8,8 @@ This repository is the native **Windows (C# / .NET 11 + WPF)** port of the macOS
 - **Solution layout:**
   - `src\LLMBudgetTracker.Core\` — OS-agnostic domain models, LiteLLM API client, caching, ViewModels, and platform interfaces (`net11.0`).
   - `src\LLMBudgetTracker.App\` — Windows WPF UI, SkiaSharp tray icon renderer, Windows Credential Manager + AES-256-GCM store, Registry autostart, network monitor (`net11.0-windows`).
-  - `tests\LLMBudgetTracker.Tests\` — xUnit unit tests (`net11.0`).
+  - `tests\LLMBudgetTracker.Tests\` — OS-agnostic Core xUnit unit tests (`net11.0`).
+  - `tests\LLMBudgetTracker.App.Tests\` — Windows platform integration tests (`net11.0-windows`).
   - `installer\LLMBudgetTracker.iss` — per-user Inno Setup 6 installer (no admin UAC required).
   - `.github\workflows\` — `ci.yml` and `release.yml`.
 
@@ -31,6 +32,7 @@ After making code changes, verify build and tests pass with 0 warnings and 0 err
 ```powershell
 dotnet build LLMBudgetTracker.sln --configuration Release
 dotnet test tests\LLMBudgetTracker.Tests\LLMBudgetTracker.Tests.csproj --configuration Release --no-build
+dotnet test tests\LLMBudgetTracker.App.Tests\LLMBudgetTracker.App.Tests.csproj --configuration Release --no-build
 ```
 
 Run the app locally:
@@ -49,4 +51,4 @@ dotnet run --project src\LLMBudgetTracker.App\LLMBudgetTracker.App.csproj
    - [x] **Point 3 (`v0.2.5`) — Windows DPI & UI Layout Fixes:** Fix DIP vs. physical-pixel coordinate mismatches in `WindowBoundsPersistence` and `TrayTooltipWindow` across multi-monitor/mixed-DPI setups, and replace hardcoded `620 * fraction` Model Share bar widths in `DashboardWindow` with responsive star-width grids.
    - [x] **Point 4 (`v0.2.6`) — Security & Privacy Hardening:** Sanitize Antigravity CLI diagnostic logs and JSON string leaf values in `ResponseSanitizer`, bind `AesGcmEncryptedStore` ciphertext with key-name AAD and zero key buffers, check `Process.Start` before shutdown in `WindowsUpdateInstaller`, and validate redirect hosts in `UpdateChecker`.
    - [x] **Point 5 (`v0.2.7`) — Architecture, Maintainability & Cleanup:** Extract shared shell/widget preferences from `BudgetViewModel`, replace `LiveChartsCore` pre-release RC dependency with custom SkiaSharp controls, add global unhandled exception crash logging in `App.xaml.cs`, remove dead code/unused params, make `AntigravityViewModel` disposable, and sync stale `AGENTS.md` / `README.md` docs.
-   - [ ] **Point 6 (`v0.2.8`) — Testing & CI/Release Improvements:** Add a `net11.0-windows` integration test project (`LLMBudgetTracker.App.Tests`) covering Windows services, enable `TreatWarningsAsErrors` and clean `NoWarn`, and add `win-arm64` Inno Setup installer support in `release.yml` and `WindowsUpdateInstaller`.
+   - [x] **Point 6 (`v0.2.8`) — Testing & CI/Release Improvements:** Add a `net11.0-windows` integration test project (`LLMBudgetTracker.App.Tests`) covering Windows services, enable `TreatWarningsAsErrors` and clean `NoWarn`, and add `win-arm64` Inno Setup installer support in `release.yml` and `WindowsUpdateInstaller`.

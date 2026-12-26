@@ -4,6 +4,20 @@ All notable changes to **LLM Budget Tracker (Windows)** are documented in this f
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.8] - 2026-12-26
+
+### Added
+
+* **Windows Integration Test Suite (`LLMBudgetTracker.App.Tests`)**
+  * Added a `net11.0-windows` xUnit test project wired into `LLMBudgetTracker.sln`, `ci.yml`, and `release.yml`, covering `JsonSettingsStore` debouncing/flush/corruption recovery, `CredentialManagerStore` isolated round-trips, `AesGcmEncryptedStore` tamper/AAD-swap detection and legacy migration, `WindowsUpdateInstaller` SHA-256 & redirect enforcement, `CrashLogger` redaction/rotation, and `TrayIconRenderer` rendering across all indicator styles.
+* **Windows ARM64 Installer & Auto-Updater Support**
+  * Parameterized `installer/LLMBudgetTracker.iss` with `/DMyAppArch=arm64` (`LLMBudgetTracker-Setup-<version>-arm64.exe`), added the ARM64 installer build to `.github/workflows/release.yml`, and updated `UpdateChecker` & `WindowsUpdateInstaller` to match the running CPU architecture (`x64` or `arm64`).
+
+### Changed
+
+* **Strict Build Warnings Hygiene**
+  * Enabled `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>` in `Directory.Build.props`.
+
 ## [0.2.7] - 2026-12-26
 
 ### Changed

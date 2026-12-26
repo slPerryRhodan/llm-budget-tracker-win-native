@@ -17,8 +17,10 @@ jobs:
         run: dotnet restore LLMBudgetTracker.sln
       - name: Build (Release)
         run: dotnet build LLMBudgetTracker.sln --configuration Release --no-restore
-      - name: Test
+      - name: Test Core
         run: dotnet test tests/LLMBudgetTracker.Tests/LLMBudgetTracker.Tests.csproj --configuration Release --no-build --verbosity normal
+      - name: Test Windows App Services
+        run: dotnet test tests/LLMBudgetTracker.App.Tests/LLMBudgetTracker.App.Tests.csproj --configuration Release --no-build --verbosity normal
 
   test-core-linux:
     runs-on: ubuntu-latest

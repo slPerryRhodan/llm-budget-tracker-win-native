@@ -32,8 +32,10 @@ jobs:
           }
           echo "version=$v" >> $env:GITHUB_OUTPUT
 
-      - name: Run unit tests
-        run: dotnet test tests/LLMBudgetTracker.Tests/LLMBudgetTracker.Tests.csproj --configuration Release
+      - name: Run unit and Windows integration tests
+        run: |
+          dotnet test tests/LLMBudgetTracker.Tests/LLMBudgetTracker.Tests.csproj --configuration Release
+          dotnet test tests/LLMBudgetTracker.App.Tests/LLMBudgetTracker.App.Tests.csproj --configuration Release
 
       - name: Publish win-x64 self-contained
         run: >
@@ -60,7 +62,17 @@ jobs:
         run: |
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" `
             "/DMyAppVersion=${{ steps.ver.outputs.version }}" `
+            "/DMyAppArch=x64" `
             "/DPublishDir=..\publish\win-x64" `
+            installer\LLMBudgetTracker.iss
+
+      - name: Build Inno Setup installer (win-arm64)
+        shell: pwsh
+        run: |
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" `
+            "/DMyAppVersion=${{ steps.ver.outputs.version }}" `
+            "/DMyAppArch=arm64" `
+            "/DPublishDir=..\publish\win-arm64" `
             installer\LLMBudgetTracker.iss
 
       - name: Create portable zip archives & SHA256SUMS
@@ -68,6 +80,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Copy-Item "installer\Output\LLMBudgetTracker-Setup-${{ steps.ver.outputs.version }}.exe" dist\
+          Copy-Item "installer\Output\LLMBudgetTracker-Setup-${{ steps.ver.outputs.version }}-arm64.exe" dist\
           Compress-Archive -Path publish\win-x64\* -DestinationPath "dist\LLMBudgetTracker-${{ steps.ver.outputs.version }}-win-x64-portable.zip"
           Compress-Archive -Path publish\win-arm64\* -DestinationPath "dist\LLMBudgetTracker-${{ steps.ver.outputs.version }}-win-arm64-portable.zip"
           Get-ChildItem dist\* | ForEach-Object {

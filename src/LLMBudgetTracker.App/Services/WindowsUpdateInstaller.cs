@@ -58,18 +58,22 @@ public sealed class WindowsUpdateInstaller : IUpdateInstaller, IDisposable
         }
     }
 
+    public static bool IsMatchingInstallerForArchitecture(string? assetName, Architecture architecture) =>
+        !string.IsNullOrWhiteSpace(assetName) &&
+        UpdateChecker.IsInstallerAssetForArchitecture(assetName.Trim(), architecture);
+
     public async Task<UpdateInstallResult> InstallUpdateAsync(
         AvailableUpdate update,
         Action<double?, string>? reportProgress = null,
         CancellationToken cancellationToken = default)
     {
-        var canUseX64Installer =
-            RuntimeInformation.ProcessArchitecture == Architecture.X64 &&
+        var canUseInstaller =
             update.CanAutoInstall &&
+            IsMatchingInstallerForArchitecture(update.InstallerAssetName, RuntimeInformation.ProcessArchitecture) &&
             UpdatePolicy.IsTrustedReleaseDownloadUrl(update.InstallerDownloadUrl) &&
             UpdatePolicy.IsTrustedReleaseDownloadUrl(update.ChecksumsDownloadUrl);
 
-        if (!canUseX64Installer)
+        if (!canUseInstaller)
         {
             return OpenReleasePageFallback(update);
         }

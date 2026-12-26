@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using LLMBudgetTracker.Core.Models;
@@ -149,7 +150,7 @@ public sealed class UpdateChecker : IUpdateChecking, IDisposable
         throw new UpdateCheckException(UpdateCheckErrorCode.InvalidResponse);
     }
 
-    public static ReleaseInfo DecodeRelease(byte[] data)
+    public static ReleaseInfo DecodeRelease(byte[] data, Architecture? architecture = null)
     {
         GitHubReleasePayload? payload;
         try
@@ -166,6 +167,7 @@ public sealed class UpdateChecker : IUpdateChecking, IDisposable
             throw new UpdateCheckException(UpdateCheckErrorCode.InvalidRelease);
         }
 
+        var targetArch = architecture ?? RuntimeInformation.ProcessArchitecture;
         string? installerName = null;
         string? installerUrl = null;
         string? checksumsUrl = null;
@@ -179,9 +181,7 @@ public sealed class UpdateChecker : IUpdateChecking, IDisposable
                     continue;
                 }
 
-                if (installerUrl is null &&
-                    asset.Name.StartsWith("LLMBudgetTracker-Setup-", StringComparison.OrdinalIgnoreCase) &&
-                    asset.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                if (installerUrl is null && IsInstallerAssetForArchitecture(asset.Name, targetArch))
                 {
                     installerName = asset.Name;
                     installerUrl = asset.BrowserDownloadUrl;
@@ -202,6 +202,23 @@ public sealed class UpdateChecker : IUpdateChecking, IDisposable
                    installerUrl,
                    checksumsUrl)
             ?? throw new UpdateCheckException(UpdateCheckErrorCode.InvalidRelease);
+    }
+
+    public static bool IsInstallerAssetForArchitecture(string assetName, Architecture architecture)
+    {
+        if (!assetName.StartsWith("LLMBudgetTracker-Setup-", StringComparison.OrdinalIgnoreCase) ||
+            !assetName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var isArm64Asset = assetName.EndsWith("-arm64.exe", StringComparison.OrdinalIgnoreCase);
+        return architecture switch
+        {
+            Architecture.Arm64 => isArm64Asset,
+            Architecture.X64 => !isArm64Asset,
+            _ => false
+        };
     }
 
     public void Dispose()

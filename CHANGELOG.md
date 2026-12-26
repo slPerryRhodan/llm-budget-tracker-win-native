@@ -4,6 +4,19 @@ All notable changes to **LLM Budget Tracker (Windows)** are documented in this f
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.2] - 2026-12-27
+
+### Fixed
+
+* **Taskbar-Docked Progress Bar Z-Order & Flicker (`TaskbarDockController`, `FloatingWidgetWindow`)**
+  * Bound the docked progress bar widget as a Win32 owned window (`GWLP_HWNDPARENT`) of the active taskbar (`Shell_TrayWnd` / `Shell_SecondaryTrayWnd`) with popup-safe Z-order placement immediately above the taskbar surface, eliminating vanishing behind the taskbar and right-click flickering while allowing taskbar menus, Jump Lists, and Start Menu to layer cleanly on top.
+  * Fixed `_isSuspended` staying stuck `true` in `TaskbarDockController.Configure(...)` after an earlier drag-undock, which previously prevented Z-order reconciliation after re-docking.
+  * Excluded Windows 11 shell popup windows and host processes (`XamlExplorerHostIslandWindow`, `TopLevelWindowForOverflowXamlIsland`, `explorer`, `ShellExperienceHost`, `StartMenuExperienceHost`, etc.) from fullscreen-hide detection.
+  * Isolated **Keep floating window always on top of other windows** (`FloatingWidgetTopmost`) strictly to Floating mode with explicit `HWND_TOPMOST` / `HWND_NOTOPMOST` syncing so it never interferes with docked taskbar behavior.
+* **Seamless Drag-Off-Taskbar Undocking (`FloatingWidgetWindow`)**
+  * Kept mouse capture continuous across the vertical undock transition so dragging the docked widget away from the taskbar smoothly follows the cursor across monitors/DPI scales until released, instead of dropping capture at the bottom screen edge.
+  * Added `LostMouseCapture` cleanup and physical-pixel `GetWindowRect` drop detection for accurate multi-monitor docking/undocking.
+
 ## [0.3.1] - 2026-12-26
 
 ### Changed

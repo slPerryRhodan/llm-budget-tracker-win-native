@@ -36,12 +36,15 @@ public sealed record TaskbarDescriptor(
 public sealed class TaskbarDockController : IDisposable
 {
     private const int GwlExStyle = -20;
+    private const int GwlpHwndParent = -8;
     private const int WsExToolWindow = 0x00000080;
     private const int WsExNoActivate = 0x08000000;
 
     private static readonly IntPtr HwndTopMost = new(-1);
+    private static readonly IntPtr HwndNoTopMost = new(-2);
     private const uint SwpNoSize = 0x0001;
     private const uint SwpNoMove = 0x0002;
+    private const uint SwpNoZOrder = 0x0004;
     private const uint SwpNoActivate = 0x0010;
     private const uint SwpShowWindow = 0x0040;
     private const uint SwpNoSendChanging = 0x0400;
@@ -60,6 +63,7 @@ public sealed class TaskbarDockController : IDisposable
     private readonly uint _ownProcessId;
 
     private IntPtr _hwnd;
+    private IntPtr _ownedTaskbarHwnd;
     private HwndSource? _hwndSource;
     private uint _taskbarCreatedMessage;
     private IntPtr _foregroundHook;
@@ -139,6 +143,7 @@ public sealed class TaskbarDockController : IDisposable
     {
         var changedMode = _isDocked != isDocked;
         _isDocked = isDocked;
+        _isSuspended = false;
         _targetMonitorDeviceName = monitorDeviceName;
         _customOffsetXDip = customOffsetXDip;
         _widthProvider = widthProvider;
@@ -167,6 +172,7 @@ public sealed class TaskbarDockController : IDisposable
         {
             _reconcileTimer.Stop();
             _eventDebounceTimer.Stop();
+            ClearTaskbarOwner();
             ActiveTaskbar = null;
             if (_isHiddenByEnvironment)
             {
@@ -177,6 +183,61 @@ public sealed class TaskbarDockController : IDisposable
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Immediately detaches taskbar ownership, clears WS_EX_NOACTIVATE, stops docking timers,
+    /// and restores the requested floating topmost state so drag-off-taskbar can continue seamlessly.
+    /// </summary>
+    public void DetachForUndock(bool floatingTopmost)
+    {
+        _isDocked = false;
+        _isSuspended = false;
+        _reconcileTimer.Stop();
+        _eventDebounceTimer.Stop();
+        ActiveTaskbar = null;
+        _isHiddenByEnvironment = false;
+
+        if (_hwnd != IntPtr.Zero)
+        {
+            ClearTaskbarOwner();
+            ApplyExtendedStyles();
+            ApplyTopmostZOrder(floatingTopmost);
+        }
+    }
+
+    /// <summary>
+    /// Synchronizes the Win32 topmost Z-order band for floating mode so unchecking
+    /// Always on Top reliably removes WS_EX_TOPMOST even after docked mode.
+    /// </summary>
+    public void ApplyTopmostZOrder(bool topmost)
+    {
+        if (_hwnd == IntPtr.Zero || _isDocked) return;
+        _ = SetWindowPos(
+            _hwnd,
+            topmost ? HwndTopMost : HwndNoTopMost,
+            0,
+            0,
+            0,
+            0,
+            SwpNoMove | SwpNoSize | SwpNoActivate);
+    }
+
+    /// <summary>
+    /// Moves the floating window in physical pixels centered under the cursor during continuous
+    /// drag-off-taskbar motion across monitors and DPI scales.
+    /// </summary>
+    public void MoveFloatingCenteredAtPhysicalPoint(int cursorPxX, int cursorPxY, double widthDip, double heightDip)
+    {
+        if (_hwnd == IntPtr.Zero) return;
+        var screen = Forms.Screen.FromPoint(new System.Drawing.Point(cursorPxX, cursorPxY));
+        var scale = WindowBoundsPersistence.GetDpiScaleForScreen(screen);
+        var pxWidth = Math.Max(48, (int)Math.Round(widthDip * scale));
+        var pxHeight = Math.Max(18, (int)Math.Round(heightDip * scale));
+        var pxLeft = cursorPxX - pxWidth / 2;
+        var pxTop = cursorPxY - pxHeight / 2;
+
+        _ = SetWindowPos(_hwnd, IntPtr.Zero, pxLeft, pxTop, pxWidth, pxHeight, SwpNoZOrder | SwpNoActivate);
     }
 
     public void UpdateCustomPosition(string? monitorDeviceName, double? customOffsetXDip)
@@ -317,23 +378,42 @@ public sealed class TaskbarDockController : IDisposable
         }
 
         var isAboveTaskbar = IsWindowAboveTarget(_hwnd, target.Handle);
+        EnsureTaskbarOwner(target.Handle);
+
         if (needsPositionUpdate)
         {
-            _ = SetWindowPos(
-                _hwnd,
-                HwndTopMost,
-                pxLeft,
-                pxTop,
-                pxWidth,
-                pxHeight,
-                SwpNoActivate | SwpNoSendChanging | SwpShowWindow);
+            if (isAboveTaskbar)
+            {
+                _ = SetWindowPos(
+                    _hwnd,
+                    IntPtr.Zero,
+                    pxLeft,
+                    pxTop,
+                    pxWidth,
+                    pxHeight,
+                    SwpNoZOrder | SwpNoActivate | SwpNoSendChanging | SwpShowWindow);
+            }
+            else
+            {
+                var insertAfter = ResolveInsertAfterForTaskbar(target.Handle);
+                _ = SetWindowPos(
+                    _hwnd,
+                    insertAfter,
+                    pxLeft,
+                    pxTop,
+                    pxWidth,
+                    pxHeight,
+                    SwpNoActivate | SwpNoSendChanging | SwpShowWindow);
+            }
+
             _onDockedGeometryChanged?.Invoke(target, desiredWidthDip, dockHeightDip);
         }
         else if (!isAboveTaskbar)
         {
+            var insertAfter = ResolveInsertAfterForTaskbar(target.Handle);
             _ = SetWindowPos(
                 _hwnd,
-                HwndTopMost,
+                insertAfter,
                 0,
                 0,
                 0,
@@ -348,6 +428,8 @@ public sealed class TaskbarDockController : IDisposable
     public void MoveDockedHorizontally(TaskbarDescriptor taskbar, double offsetFromLeftDip, double widthDip, double heightDip)
     {
         if (_hwnd == IntPtr.Zero) return;
+        EnsureTaskbarOwner(taskbar.Handle);
+
         var clamped = TaskbarPlacementPolicy.ClampHorizontalOffset(taskbar.DipRect, offsetFromLeftDip, widthDip);
         var (dockTopDip, dockHeightDip) = TaskbarPlacementPolicy.ComputeVerticalFit(taskbar.DipRect);
         var finalHeight = heightDip > 0 ? heightDip : dockHeightDip;
@@ -358,7 +440,8 @@ public sealed class TaskbarDockController : IDisposable
         var pxWidth = Math.Max(48, (int)Math.Round(widthDip * scale));
         var pxHeight = Math.Max(20, (int)Math.Round(finalHeight * scale));
 
-        _ = SetWindowPos(_hwnd, HwndTopMost, pxLeft, pxTop, pxWidth, pxHeight, SwpNoActivate | SwpNoSendChanging);
+        var insertAfter = ResolveInsertAfterForTaskbar(taskbar.Handle);
+        _ = SetWindowPos(_hwnd, insertAfter, pxLeft, pxTop, pxWidth, pxHeight, SwpNoActivate | SwpNoSendChanging);
     }
 
     public static IReadOnlyList<TaskbarDescriptor> DiscoverTaskbars()
@@ -654,7 +737,12 @@ public sealed class TaskbarDockController : IDisposable
         }
 
         var className = GetWindowClassName(fg);
-        if (className is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or "Windows.UI.Core.CoreWindow")
+        if (IsShellWindowClass(className))
+        {
+            return false;
+        }
+
+        if (IsShellProcessId(fgPid))
         {
             return false;
         }
@@ -672,6 +760,84 @@ public sealed class TaskbarDockController : IDisposable
                fgRect.Bottom >= mon.Bottom - tolerance;
     }
 
+    public static bool IsShellWindowClass(string className) =>
+        className is
+            "Progman" or
+            "WorkerW" or
+            "Shell_TrayWnd" or
+            "Shell_SecondaryTrayWnd" or
+            "Windows.UI.Core.CoreWindow" or
+            "XamlExplorerHostIslandWindow" or
+            "TopLevelWindowForOverflowXamlIsland" or
+            "Shell_InputSwitchTopLevelWindow" or
+            "ControlCenterWindow" or
+            "NotifyIconOverflowWindow" or
+            "Xaml_WindowedPopupClass" or
+            "PopupHost" or
+            "TaskListThumbnailWnd" or
+            "MultitaskingViewFrame" or
+            "ForegroundStaging" or
+            "#32768";
+
+    public static bool IsShellProcessName(string? processName) =>
+        !string.IsNullOrEmpty(processName) &&
+        (string.Equals(processName, "explorer", StringComparison.OrdinalIgnoreCase) ||
+         string.Equals(processName, "ShellExperienceHost", StringComparison.OrdinalIgnoreCase) ||
+         string.Equals(processName, "StartMenuExperienceHost", StringComparison.OrdinalIgnoreCase) ||
+         string.Equals(processName, "SearchHost", StringComparison.OrdinalIgnoreCase) ||
+         string.Equals(processName, "SearchApp", StringComparison.OrdinalIgnoreCase) ||
+         string.Equals(processName, "TextInputHost", StringComparison.OrdinalIgnoreCase) ||
+         string.Equals(processName, "ShellHost", StringComparison.OrdinalIgnoreCase));
+
+    private static bool IsShellProcessId(uint pid)
+    {
+        if (pid == 0) return false;
+        try
+        {
+            using var proc = Process.GetProcessById((int)pid);
+            return IsShellProcessName(proc.ProcessName);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private void EnsureTaskbarOwner(IntPtr taskbarHwnd)
+    {
+        if (_hwnd == IntPtr.Zero || taskbarHwnd == IntPtr.Zero) return;
+        var currentOwner = GetWindowLongPtr(_hwnd, GwlpHwndParent);
+        if (currentOwner != taskbarHwnd)
+        {
+            _ = SetWindowLongPtr(_hwnd, GwlpHwndParent, taskbarHwnd);
+        }
+
+        _ownedTaskbarHwnd = taskbarHwnd;
+    }
+
+    private void ClearTaskbarOwner()
+    {
+        if (_hwnd != IntPtr.Zero && (_ownedTaskbarHwnd != IntPtr.Zero || GetWindowLongPtr(_hwnd, GwlpHwndParent) != IntPtr.Zero))
+        {
+            _ = SetWindowLongPtr(_hwnd, GwlpHwndParent, IntPtr.Zero);
+        }
+
+        _ownedTaskbarHwnd = IntPtr.Zero;
+    }
+
+    private IntPtr ResolveInsertAfterForTaskbar(IntPtr taskbarHwnd)
+    {
+        // Place _hwnd immediately above taskbarHwnd without climbing above any open
+        // taskbar right-click menu, Jump List, or Start Menu already above the taskbar.
+        var prev = GetWindow(taskbarHwnd, GwHwndPrev);
+        if (prev == _hwnd)
+        {
+            prev = GetWindow(_hwnd, GwHwndPrev);
+        }
+
+        return prev == IntPtr.Zero ? HwndTopMost : prev;
+    }
+
     private static bool TryGetWindowBounds(IntPtr hwnd, out NativeRect rect)
     {
         if (DwmGetWindowAttribute(hwnd, DwmwaExtendedFrameBounds, out rect, Marshal.SizeOf<NativeRect>()) == 0 &&
@@ -687,7 +853,7 @@ public sealed class TaskbarDockController : IDisposable
     {
         // Walk upward (GW_HWNDPREV) from targetHwnd; if we encounter windowHwnd, it is above targetHwnd.
         var current = GetWindow(targetHwnd, GwHwndPrev);
-        for (var steps = 0; steps < 40 && current != IntPtr.Zero; steps++)
+        for (var steps = 0; steps < 200 && current != IntPtr.Zero; steps++)
         {
             if (current == windowHwnd)
             {
@@ -812,6 +978,7 @@ public sealed class TaskbarDockController : IDisposable
 
         _reconcileTimer.Stop();
         _eventDebounceTimer.Stop();
+        ClearTaskbarOwner();
 
         if (_foregroundHook != IntPtr.Zero)
         {
@@ -925,4 +1092,10 @@ public sealed class TaskbarDockController : IDisposable
 
     private static int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong) =>
         IntPtr.Size == 8 ? (int)SetWindowLongPtr64(hWnd, nIndex, new IntPtr(dwNewLong)) : SetWindowLong32(hWnd, nIndex, dwNewLong);
+
+    private static IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex) =>
+        IntPtr.Size == 8 ? GetWindowLongPtr64(hWnd, nIndex) : new IntPtr(GetWindowLong32(hWnd, nIndex));
+
+    private static IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong) =>
+        IntPtr.Size == 8 ? SetWindowLongPtr64(hWnd, nIndex, dwNewLong) : new IntPtr(SetWindowLong32(hWnd, nIndex, dwNewLong.ToInt32()));
 }

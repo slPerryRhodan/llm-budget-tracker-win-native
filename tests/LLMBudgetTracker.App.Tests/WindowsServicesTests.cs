@@ -372,6 +372,24 @@ public sealed class WindowsServicesTests
         Assert.Null(threadError);
     }
 
+    [Fact]
+    public void TaskbarDockController_ExcludesWindowsShellPopupsFromFullscreenDetection()
+    {
+        Assert.True(TaskbarDockController.IsShellWindowClass("Shell_TrayWnd"));
+        Assert.True(TaskbarDockController.IsShellWindowClass("Shell_SecondaryTrayWnd"));
+        Assert.True(TaskbarDockController.IsShellWindowClass("XamlExplorerHostIslandWindow"));
+        Assert.True(TaskbarDockController.IsShellWindowClass("TopLevelWindowForOverflowXamlIsland"));
+        Assert.True(TaskbarDockController.IsShellWindowClass("Xaml_WindowedPopupClass"));
+        Assert.True(TaskbarDockController.IsShellWindowClass("#32768"));
+        Assert.False(TaskbarDockController.IsShellWindowClass("Chrome_WidgetWin_1"));
+
+        Assert.True(TaskbarDockController.IsShellProcessName("explorer"));
+        Assert.True(TaskbarDockController.IsShellProcessName("ShellExperienceHost"));
+        Assert.True(TaskbarDockController.IsShellProcessName("StartMenuExperienceHost"));
+        Assert.False(TaskbarDockController.IsShellProcessName("vlc"));
+        Assert.False(TaskbarDockController.IsShellProcessName(null));
+    }
+
     private sealed class StubSecretStore : ISecretStore
     {
         public bool IsConfigured => false;

@@ -45,9 +45,12 @@ public partial class FloatingWidgetWindow : Window
     private bool _pendingForceDockLayout;
     private bool _pendingOpacityApply;
 
-    // Docked pointer interaction state (click vs horizontal drag vs vertical undock)
+    // Docked pointer interaction state (click vs horizontal drag vs continuous drag-off-taskbar undock)
     private bool _isPointerDownDocked;
     private bool _isDraggingDocked;
+    private bool _isDraggingFloatingAfterUndock;
+    private double _undockFloatWidthDip;
+    private double _undockFloatHeightDip;
     private System.Drawing.Point _dockDragStartMousePx;
     private double _dockDragStartOffsetXDip;
     private double _dockDragCurrentOffsetXDip;
@@ -174,6 +177,19 @@ public partial class FloatingWidgetWindow : Window
             return;
         }
 
+        if (e.PropertyName == nameof(BudgetViewModel.FloatingWidgetTopmost))
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (!IsDocked)
+                {
+                    Topmost = _viewModel.FloatingWidgetTopmost;
+                    _dockController.ApplyTopmostZOrder(_viewModel.FloatingWidgetTopmost);
+                }
+            });
+            return;
+        }
+
         if (e.PropertyName is
             nameof(BudgetViewModel.DailyActivity) or
             nameof(BudgetViewModel.SpendLogs) or
@@ -247,6 +263,11 @@ public partial class FloatingWidgetWindow : Window
 
     private void HandleDockModeTransition()
     {
+        if (_isDraggingFloatingAfterUndock)
+        {
+            return;
+        }
+
         var nowDocked = IsDocked;
         if (_lastDockedState == nowDocked)
         {
@@ -256,10 +277,11 @@ public partial class FloatingWidgetWindow : Window
 
         if (!nowDocked && _lastDockedState)
         {
-            // Leaving docked mode -> restore floating dimensions cleanly.
+            // Leaving docked mode via Settings/menu -> restore floating dimensions cleanly.
             _dockController.Configure(false, null, null, _ => Width, (_, _, _) => { });
             WindowBoundsPersistence.RestoreFloatingWidgetPosition(this, _settings);
             Topmost = _viewModel.FloatingWidgetTopmost;
+            _dockController.ApplyTopmostZOrder(_viewModel.FloatingWidgetTopmost);
         }
         else if (nowDocked && !_lastDockedState)
         {
@@ -303,6 +325,7 @@ public partial class FloatingWidgetWindow : Window
         {
             _dockController.Configure(false, null, null, _ => Width, (_, _, _) => { });
             Topmost = _viewModel.FloatingWidgetTopmost;
+            _dockController.ApplyTopmostZOrder(_viewModel.FloatingWidgetTopmost);
         }
     }
 
@@ -444,8 +467,6 @@ public partial class FloatingWidgetWindow : Window
 
     private void UpdateVisuals()
     {
-        Topmost = IsDocked || _viewModel.FloatingWidgetTopmost;
-
         var rows = CollectActiveRows();
         var rowCount = Math.Max(1, rows.Count);
         if (!IsDocked && rowCount != _lastRowCount)
@@ -617,6 +638,19 @@ public partial class FloatingWidgetWindow : Window
 
     private void OnRootMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
     {
+        if (_isDraggingFloatingAfterUndock)
+        {
+            if (e.LeftButton != MouseButtonState.Pressed)
+            {
+                FinishFloatingDragAfterUndock();
+                return;
+            }
+
+            var pt = Forms.Control.MousePosition;
+            _dockController.MoveFloatingCenteredAtPhysicalPoint(pt.X, pt.Y, _undockFloatWidthDip, _undockFloatHeightDip);
+            return;
+        }
+
         if (!_isPointerDownDocked || !IsDocked)
         {
             return;
@@ -654,23 +688,15 @@ public partial class FloatingWidgetWindow : Window
         }
 
         var scale = _dockDragTaskbar.DpiScale;
-        var cursorDipY = cursorPx.Y / scale;
-        if (TaskbarPlacementPolicy.ShouldUndockFromTaskbar(cursorDipY, _dockDragTaskbar.DipRect))
+        var physTb = _dockDragTaskbar.PhysicalRect;
+        var verticalDistanceDip = (cursorPx.Y < physTb.Top
+            ? physTb.Top - cursorPx.Y
+            : cursorPx.Y > physTb.Bottom
+                ? cursorPx.Y - physTb.Bottom
+                : 0.0) / scale;
+        if (verticalDistanceDip >= TaskbarPlacementPolicy.UndockVerticalThreshold)
         {
-            // Seamless drag-off-taskbar undock!
-            var cursorDipX = cursorPx.X / scale;
-            _isPointerDownDocked = false;
-            _isDraggingDocked = false;
-            RootGrid.ReleaseMouseCapture();
-
-            _viewModel.FloatingWidgetDockedToTaskbar = false;
-
-            var floatWidth = ActualWidth > 0 ? ActualWidth : WindowBoundsPersistence.DefaultFloatingWidgetWidth;
-            var floatHeight = ActualHeight > 0 ? ActualHeight : WindowBoundsPersistence.DefaultFloatingWidgetHeight;
-            Left = cursorDipX - floatWidth / 2.0;
-            Top = cursorDipY - floatHeight / 2.0;
-            WindowBoundsPersistence.SnapFloatingWidgetToScreenEdges(this);
-            WindowBoundsPersistence.SaveFloatingWidgetPosition(this, _settings);
+            TransitionDockedDragToFloatingDrag(cursorPx);
             return;
         }
 
@@ -697,8 +723,66 @@ public partial class FloatingWidgetWindow : Window
         _dockController.MoveDockedHorizontally(_dockDragTaskbar, _dockDragCurrentOffsetXDip, widthDip, heightDip);
     }
 
+    private void TransitionDockedDragToFloatingDrag(System.Drawing.Point cursorPx)
+    {
+        var savedWidth = _settings.GetDouble(StorageKeys.App.FloatingWidgetWidth);
+        var savedHeight = _settings.GetDouble(StorageKeys.App.FloatingWidgetHeight);
+        _undockFloatWidthDip = savedWidth is not null
+            ? Math.Clamp(savedWidth.Value, WindowBoundsPersistence.MinFloatingWidgetWidth, WindowBoundsPersistence.MaxFloatingWidgetWidth)
+            : WindowBoundsPersistence.DefaultFloatingWidgetWidth;
+        _undockFloatHeightDip = savedHeight is not null
+            ? Math.Clamp(savedHeight.Value, WindowBoundsPersistence.MinFloatingWidgetHeight, WindowBoundsPersistence.MaxFloatingWidgetHeight)
+            : WindowBoundsPersistence.DefaultFloatingWidgetHeight;
+
+        _isPointerDownDocked = false;
+        _isDraggingDocked = false;
+        _isDraggingFloatingAfterUndock = true;
+        _lastDockedState = false;
+
+        // Immediately detach taskbar ownership and WS_EX_NOACTIVATE while keeping mouse capture
+        // and keeping the widget visible above windows until the user releases the mouse button.
+        _dockController.DetachForUndock(floatingTopmost: true);
+        _viewModel.FloatingWidgetDockedToTaskbar = false;
+
+        Topmost = true;
+        Width = _undockFloatWidthDip;
+        Height = _undockFloatHeightDip;
+        UpdateResizeHandlesForMode();
+        UpdateVisuals();
+        ApplyWindowOpacity(animate: false);
+
+        _dockController.MoveFloatingCenteredAtPhysicalPoint(
+            cursorPx.X,
+            cursorPx.Y,
+            _undockFloatWidthDip,
+            _undockFloatHeightDip);
+    }
+
+    private void FinishFloatingDragAfterUndock()
+    {
+        _isDraggingFloatingAfterUndock = false;
+        if (RootGrid.IsMouseCaptured)
+        {
+            RootGrid.ReleaseMouseCapture();
+        }
+
+        TryDockOnDropOrSnapFloating();
+        if (!IsDocked)
+        {
+            Topmost = _viewModel.FloatingWidgetTopmost;
+            _dockController.ApplyTopmostZOrder(_viewModel.FloatingWidgetTopmost);
+        }
+    }
+
     private void OnMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
+        if (_isDraggingFloatingAfterUndock)
+        {
+            FinishFloatingDragAfterUndock();
+            e.Handled = true;
+            return;
+        }
+
         if (!_isPointerDownDocked)
         {
             return;
@@ -706,6 +790,20 @@ public partial class FloatingWidgetWindow : Window
 
         FinishDockedPointerInteraction(wasClick: !_isDraggingDocked);
         e.Handled = true;
+    }
+
+    private void OnRootLostMouseCapture(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (_isDraggingFloatingAfterUndock)
+        {
+            FinishFloatingDragAfterUndock();
+            return;
+        }
+
+        if (_isPointerDownDocked)
+        {
+            FinishDockedPointerInteraction(wasClick: false);
+        }
     }
 
     private void FinishDockedPointerInteraction(bool wasClick)
@@ -741,14 +839,24 @@ public partial class FloatingWidgetWindow : Window
 
     private void TryDockOnDropOrSnapFloating()
     {
-        var source = PresentationSource.FromVisual(this);
-        var dpiX = source?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
-        var dpiY = source?.CompositionTarget?.TransformToDevice.M22 ?? 1.0;
         var width = ActualWidth > 0 ? ActualWidth : Width;
         var height = ActualHeight > 0 ? ActualHeight : Height;
 
-        var centerPxX = (int)Math.Round((Left + width / 2.0) * dpiX);
-        var centerPxY = (int)Math.Round((Top + height / 2.0) * dpiY);
+        int centerPxX;
+        int centerPxY;
+        if (_dockController.GetCurrentWindowPhysicalRect() is LayoutRect phys)
+        {
+            centerPxX = (int)Math.Round(phys.CenterX);
+            centerPxY = (int)Math.Round(phys.CenterY);
+        }
+        else
+        {
+            var source = PresentationSource.FromVisual(this);
+            var dpiX = source?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
+            var dpiY = source?.CompositionTarget?.TransformToDevice.M22 ?? 1.0;
+            centerPxX = (int)Math.Round((Left + width / 2.0) * dpiX);
+            centerPxY = (int)Math.Round((Top + height / 2.0) * dpiY);
+        }
 
         var targetTaskbar = TaskbarDockController.FindTaskbarContainingPhysicalPoint(centerPxX, centerPxY);
         if (targetTaskbar is not null)

@@ -24,6 +24,7 @@
           MouseLeftButtonDown="OnMouseLeftButtonDown"
           MouseMove="OnRootMouseMove"
           MouseLeftButtonUp="OnMouseLeftButtonUp"
+          LostMouseCapture="OnRootLostMouseCapture"
           MouseRightButtonUp="OnMouseRightButtonUp">
         <Grid.ToolTip>
             <ToolTip Padding="10,7">

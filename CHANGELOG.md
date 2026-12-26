@@ -4,6 +4,19 @@ All notable changes to **LLM Budget Tracker (Windows)** are documented in this f
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.4] - 2026-12-26
+
+### Changed
+
+* **Coalesced UI & System Tray Redraws**
+  * Coalesced bursts of ViewModel `PropertyChanged` events in `TrayController`, `PopoverWindow`, and `FloatingWidgetWindow` into a single UI dispatch per update cycle, eliminating ~6–11× redundant SkiaSharp icon allocations and WPF visual tree rebuilds per refresh.
+  * Skipped `PopoverWindow` redraws while hidden (`!IsVisible`) and filtered irrelevant non-visual property changes in `FloatingWidgetWindow`.
+* **Off-Thread Taskbar UI Automation Probing**
+  * Moved `TaskbarDockController` UI Automation (`AutomationElement.FindAll`) inspection off the WPF UI thread onto a single-flight background task with immediate Win32 child-window fallback, preventing UI thread stalls during Explorer transitions.
+* **Debounced Settings Persistence & Cached Rendering Resources**
+  * Added 250 ms debounced atomic disk writes and clean shutdown flushing (`Flush()` / `Dispose()`) to `JsonSettingsStore` so opacity slider drags and window resizes no longer write synchronously on every mouse event.
+  * Cached static `SKTypeface` instances in `TrayIconRenderer` and `ActivityChartControl`, and froze dynamic WPF brushes/effects and cached font families in `WidgetMetricCardBuilder`.
+
 ## [0.2.3] - 2026-12-26
 
 ### Fixed

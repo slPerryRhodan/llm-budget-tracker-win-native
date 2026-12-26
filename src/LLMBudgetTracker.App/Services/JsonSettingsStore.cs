@@ -7,18 +7,26 @@ namespace LLMBudgetTracker.App.Services;
 
 /// <summary>
 /// Atomic JSON file-backed preference store replacing macOS UserDefaults.standard.
-/// Stored in %LOCALAPPDATA%\LLMBudgetTracker\settings.json.
+/// Stored in %LOCALAPPDATA%\LLMBudgetTracker\settings.json with debounced disk writes
+/// to keep UI drags/sliders stutter-free and guaranteed flush on shutdown.
 /// </summary>
-public sealed class JsonSettingsStore : ISettingsStore
+public sealed class JsonSettingsStore : ISettingsStore, IDisposable
 {
+    private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
+
     private readonly string _filePath;
+    private readonly TimeSpan _saveDebounce;
     private readonly object _gate = new();
     private Dictionary<string, JsonElement> _values = new(StringComparer.Ordinal);
+    private CancellationTokenSource? _pendingSaveCts;
+    private bool _dirty;
+    private bool _disposed;
 
-    public JsonSettingsStore(string? appDataRoot = null)
+    public JsonSettingsStore(string? appDataRoot = null, TimeSpan? saveDebounce = null)
     {
         var root = appDataRoot ?? AppDataPaths.RootDirectory;
         _filePath = Path.Combine(root, "settings.json");
+        _saveDebounce = saveDebounce ?? TimeSpan.FromMilliseconds(250);
         Load();
     }
 
@@ -92,7 +100,7 @@ public sealed class JsonSettingsStore : ISettingsStore
         {
             if (_values.Remove(key))
             {
-                Save();
+                ScheduleSaveLocked();
             }
         }
     }
@@ -101,6 +109,9 @@ public sealed class JsonSettingsStore : ISettingsStore
     {
         lock (_gate)
         {
+            _pendingSaveCts?.Cancel();
+            _pendingSaveCts = null;
+            _dirty = false;
             _values.Clear();
             if (File.Exists(_filePath))
             {
@@ -115,13 +126,97 @@ public sealed class JsonSettingsStore : ISettingsStore
         }
     }
 
+    public void Flush()
+    {
+        string? jsonToWrite = null;
+        lock (_gate)
+        {
+            _pendingSaveCts?.Cancel();
+            _pendingSaveCts = null;
+            if (!_dirty) return;
+            _dirty = false;
+            jsonToWrite = JsonSerializer.Serialize(_values, WriteOptions);
+        }
+
+        if (jsonToWrite is not null)
+        {
+            WriteAtomic(jsonToWrite);
+        }
+    }
+
+    public void Dispose()
+    {
+        Flush();
+        lock (_gate)
+        {
+            _disposed = true;
+            _pendingSaveCts?.Cancel();
+            _pendingSaveCts = null;
+        }
+    }
+
     private void SetRaw(string key, JsonElement element)
     {
         lock (_gate)
         {
             _values[key] = element;
-            Save();
+            ScheduleSaveLocked();
         }
+    }
+
+    private void ScheduleSaveLocked()
+    {
+        if (_disposed) return;
+
+        if (_saveDebounce <= TimeSpan.Zero)
+        {
+            _dirty = false;
+            var immediateJson = JsonSerializer.Serialize(_values, WriteOptions);
+            WriteAtomic(immediateJson);
+            return;
+        }
+
+        _dirty = true;
+        _pendingSaveCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _pendingSaveCts = cts;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(_saveDebounce, cts.Token).ConfigureAwait(false);
+                if (cts.Token.IsCancellationRequested) return;
+
+                string? jsonToWrite = null;
+                lock (_gate)
+                {
+                    if (!_dirty || cts.Token.IsCancellationRequested) return;
+                    _dirty = false;
+                    jsonToWrite = JsonSerializer.Serialize(_values, WriteOptions);
+                }
+
+                if (jsonToWrite is not null)
+                {
+                    WriteAtomic(jsonToWrite);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            finally
+            {
+                lock (_gate)
+                {
+                    if (ReferenceEquals(_pendingSaveCts, cts))
+                    {
+                        _pendingSaveCts = null;
+                    }
+                }
+
+                cts.Dispose();
+            }
+        });
     }
 
     private void Load()
@@ -145,7 +240,7 @@ public sealed class JsonSettingsStore : ISettingsStore
         }
     }
 
-    private void Save()
+    private void WriteAtomic(string json)
     {
         try
         {
@@ -155,7 +250,6 @@ public sealed class JsonSettingsStore : ISettingsStore
                 Directory.CreateDirectory(dir);
             }
 
-            var json = JsonSerializer.Serialize(_values, new JsonSerializerOptions { WriteIndented = true });
             var tmp = _filePath + ".tmp";
             File.WriteAllText(tmp, json);
             File.Move(tmp, _filePath, overwrite: true);

@@ -76,11 +76,13 @@ public sealed class TaskbarDockController : IDisposable
     private Func<double, double>? _widthProvider;
     private Action<TaskbarDescriptor, double, double>? _onDockedGeometryChanged;
 
-    // Short-lived cache for UIA occupied taskbar spans so we don't hammer UIA on every tick.
+    // Short-lived cache for UIA occupied taskbar spans so we never block the UI thread on UIA IPC.
+    private readonly object _uiaCacheLock = new();
     private IntPtr _cachedUiaTaskbarHwnd;
     private DateTime _cachedUiaTimestamp = DateTime.MinValue;
     private IReadOnlyList<LayoutRect> _cachedOccupiedDip = [];
     private double? _cachedSystemTrayLeftDip;
+    private int _uiaProbeRunning;
 
     public TaskbarDescriptor? ActiveTaskbar { get; private set; }
     public bool IsHiddenByEnvironment => _isHiddenByEnvironment;
@@ -189,8 +191,11 @@ public sealed class TaskbarDockController : IDisposable
 
     public void InvalidateUiaCache()
     {
-        _cachedUiaTimestamp = DateTime.MinValue;
-        _cachedUiaTaskbarHwnd = IntPtr.Zero;
+        lock (_uiaCacheLock)
+        {
+            _cachedUiaTimestamp = DateTime.MinValue;
+            _cachedUiaTaskbarHwnd = IntPtr.Zero;
+        }
     }
 
     public void SuspendSync() => _isSuspended = true;
@@ -468,16 +473,132 @@ public sealed class TaskbarDockController : IDisposable
     private (IReadOnlyList<LayoutRect> OccupiedDip, double? SystemTrayLeftDip) GetOccupiedSpansDip(TaskbarDescriptor taskbar)
     {
         var now = DateTime.UtcNow;
-        if (_cachedUiaTaskbarHwnd == taskbar.Handle && (now - _cachedUiaTimestamp).TotalSeconds < 2.5)
+        IReadOnlyList<LayoutRect> cachedOccupied;
+        double? cachedTrayLeft;
+        bool isFresh;
+        bool hasCacheForHandle;
+
+        lock (_uiaCacheLock)
         {
-            return (_cachedOccupiedDip, _cachedSystemTrayLeftDip);
+            hasCacheForHandle = _cachedUiaTaskbarHwnd == taskbar.Handle;
+            isFresh = hasCacheForHandle && (now - _cachedUiaTimestamp).TotalSeconds < 2.5;
+            cachedOccupied = _cachedOccupiedDip;
+            cachedTrayLeft = _cachedSystemTrayLeftDip;
         }
 
+        if (isFresh)
+        {
+            return (cachedOccupied, cachedTrayLeft);
+        }
+
+        TriggerBackgroundUiaProbe(taskbar);
+
+        if (hasCacheForHandle)
+        {
+            return (cachedOccupied, cachedTrayLeft);
+        }
+
+        // Fast, non-blocking Win32 child probe for immediate first placement while UIA scans off-thread.
+        return ProbeWin32TaskbarChildren(taskbar);
+    }
+
+    private void TriggerBackgroundUiaProbe(TaskbarDescriptor taskbar)
+    {
+        if (_disposed || Interlocked.CompareExchange(ref _uiaProbeRunning, 1, 0) != 0)
+        {
+            return;
+        }
+
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                if (_disposed) return;
+
+                var (occupied, systemTrayLeftDip) = ProbeWin32TaskbarChildren(taskbar);
+                var mutable = occupied is List<LayoutRect> list ? list : occupied.ToList();
+                var scale = taskbar.DpiScale;
+
+                try
+                {
+                    var root = AutomationElement.FromHandle(taskbar.Handle);
+                    if (root is not null)
+                    {
+                        var condition = new OrCondition(
+                            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
+                            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem),
+                            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.CheckBox));
+
+                        var elements = root.FindAll(TreeScope.Descendants, condition);
+                        var maxInspect = Math.Min(elements.Count, 80);
+                        for (var i = 0; i < maxInspect; i++)
+                        {
+                            if (_disposed) return;
+                            try
+                            {
+                                var el = elements[i];
+                                var r = el.Current.BoundingRectangle;
+                                if (r.IsEmpty || double.IsInfinity(r.Left) || double.IsNaN(r.Left) || r.Width <= 1 || r.Height <= 1)
+                                {
+                                    continue;
+                                }
+
+                                var dip = new LayoutRect(r.Left / scale, r.Top / scale, r.Width / scale, r.Height / scale);
+                                if (dip.Width >= taskbar.DipRect.Width * 0.80) continue;
+                                if (!dip.Intersects(taskbar.DipRect)) continue;
+
+                                mutable.Add(dip);
+
+                                // On Windows 11 where TrayNotifyWnd may be narrower than the XAML tray chevron/quick settings,
+                                // pull systemTrayLeftDip left to include rightmost system tray buttons if they sit near the right edge.
+                                if (taskbar.IsPrimary &&
+                                    dip.Left > taskbar.DipRect.Left + taskbar.DipRect.Width * 0.65 &&
+                                    systemTrayLeftDip is double currentTrayLeft &&
+                                    dip.Right >= currentTrayLeft - 6.0 &&
+                                    dip.Left < currentTrayLeft &&
+                                    (currentTrayLeft - dip.Left) < 90.0)
+                                {
+                                    systemTrayLeftDip = dip.Left;
+                                }
+                            }
+                            catch
+                            {
+                            }
+                        }
+                    }
+                }
+                catch
+                {
+                    // UIA can fail transiently during explorer transitions; Win32 child bounds still work cleanly.
+                }
+
+                lock (_uiaCacheLock)
+                {
+                    _cachedUiaTaskbarHwnd = taskbar.Handle;
+                    _cachedUiaTimestamp = DateTime.UtcNow;
+                    _cachedOccupiedDip = mutable;
+                    _cachedSystemTrayLeftDip = systemTrayLeftDip;
+                }
+
+                if (!_disposed && _isDocked && !_isSuspended && _customOffsetXDip is null)
+                {
+                    _window.Dispatcher.BeginInvoke(() => ReconcileNow(forceLayout: false));
+                }
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _uiaProbeRunning, 0);
+            }
+        });
+    }
+
+    private static (List<LayoutRect> OccupiedDip, double? SystemTrayLeftDip) ProbeWin32TaskbarChildren(TaskbarDescriptor taskbar)
+    {
         var occupied = new List<LayoutRect>();
         double? systemTrayLeftDip = null;
         var scale = taskbar.DpiScale;
 
-        // 1. Fast, reliable Win32 child probe for the System Tray (primary taskbar).
+        // Fast, reliable Win32 child probe for the System Tray (primary taskbar).
         var trayNotifyHwnd = FindWindowEx(taskbar.Handle, IntPtr.Zero, "TrayNotifyWnd", null);
         if (trayNotifyHwnd != IntPtr.Zero && GetWindowRect(trayNotifyHwnd, out var trayRect))
         {
@@ -510,63 +631,6 @@ public sealed class TaskbarDockController : IDisposable
             }
         }
 
-        // 2. UI Automation inspection for Windows 11 XAML taskbar items (Start, Search, Widgets, Pinned apps, Tray).
-        try
-        {
-            var root = AutomationElement.FromHandle(taskbar.Handle);
-            if (root is not null)
-            {
-                var condition = new OrCondition(
-                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
-                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem),
-                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.CheckBox));
-
-                var elements = root.FindAll(TreeScope.Descendants, condition);
-                var maxInspect = Math.Min(elements.Count, 80);
-                for (var i = 0; i < maxInspect; i++)
-                {
-                    try
-                    {
-                        var el = elements[i];
-                        var r = el.Current.BoundingRectangle;
-                        if (r.IsEmpty || double.IsInfinity(r.Left) || double.IsNaN(r.Left) || r.Width <= 1 || r.Height <= 1)
-                        {
-                            continue;
-                        }
-
-                        var dip = new LayoutRect(r.Left / scale, r.Top / scale, r.Width / scale, r.Height / scale);
-                        if (dip.Width >= taskbar.DipRect.Width * 0.80) continue;
-                        if (!dip.Intersects(taskbar.DipRect)) continue;
-
-                        occupied.Add(dip);
-
-                        // On Windows 11 where TrayNotifyWnd may be narrower than the XAML tray chevron/quick settings,
-                        // pull systemTrayLeftDip left to include rightmost system tray buttons if they sit near the right edge.
-                        if (taskbar.IsPrimary &&
-                            dip.Left > taskbar.DipRect.Left + taskbar.DipRect.Width * 0.65 &&
-                            systemTrayLeftDip is double currentTrayLeft &&
-                            dip.Right >= currentTrayLeft - 6.0 &&
-                            dip.Left < currentTrayLeft &&
-                            (currentTrayLeft - dip.Left) < 90.0)
-                        {
-                            systemTrayLeftDip = dip.Left;
-                        }
-                    }
-                    catch
-                    {
-                    }
-                }
-            }
-        }
-        catch
-        {
-            // UIA can fail transiently during explorer transitions; Win32 child bounds still work cleanly.
-        }
-
-        _cachedUiaTaskbarHwnd = taskbar.Handle;
-        _cachedUiaTimestamp = now;
-        _cachedOccupiedDip = occupied;
-        _cachedSystemTrayLeftDip = systemTrayLeftDip;
         return (occupied, systemTrayLeftDip);
     }
 

@@ -81,6 +81,9 @@ public sealed class TrayController : IDisposable
 
     private System.Drawing.Point _lastTrayHoverPoint;
     private string? _hoveredSlotKey;
+    private bool _trayUpdatePending;
+    private bool _tooltipRefreshPending;
+    private bool _disposed;
 
     private TrayTooltipWindow? _trayTooltipWindow;
     private PopoverWindow? _popoverWindow;
@@ -369,6 +372,35 @@ public sealed class TrayController : IDisposable
         }
     }
 
+    private void ScheduleTrayUpdate(bool refreshTooltip = false)
+    {
+        if (refreshTooltip)
+        {
+            _tooltipRefreshPending = true;
+        }
+
+        if (_trayUpdatePending)
+        {
+            return;
+        }
+
+        _trayUpdatePending = true;
+        RunOnUi(() =>
+        {
+            _trayUpdatePending = false;
+            var shouldRefreshTooltip = _tooltipRefreshPending;
+            _tooltipRefreshPending = false;
+            if (_disposed) return;
+
+            _providerTrayIconsMenuItem.Checked = _viewModel.ShowProviderTrayIcons;
+            UpdateTrayVisuals();
+            if (shouldRefreshTooltip && _trayTooltipWindow is { IsVisible: true })
+            {
+                ShowTrayTooltip();
+            }
+        });
+    }
+
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is
@@ -387,40 +419,34 @@ public sealed class TrayController : IDisposable
             nameof(BudgetViewModel.HideSystemTrayIcons) or
             nameof(BudgetViewModel.ShowProviderTrayIcons))
         {
-            RunOnUi(() =>
-            {
-                _providerTrayIconsMenuItem.Checked = _viewModel.ShowProviderTrayIcons;
-                UpdateTrayVisuals();
-            });
+            ScheduleTrayUpdate();
         }
 
         if (e.PropertyName is
             nameof(BudgetViewModel.MenuBarTooltip) or
             nameof(BudgetViewModel.MenuBarTooltipBody))
         {
-            RunOnUi(() =>
-            {
-                UpdateTrayVisuals();
-                if (_trayTooltipWindow is { IsVisible: true })
-                {
-                    ShowTrayTooltip();
-                }
-            });
+            ScheduleTrayUpdate(refreshTooltip: true);
         }
 
         if (e.PropertyName == nameof(BudgetViewModel.FloatingWidgetEnabled))
         {
             RunOnUi(() =>
             {
+                if (_disposed) return;
                 _floatingWidgetMenuItem.Checked = _viewModel.FloatingWidgetEnabled;
                 SyncFloatingWidget();
-                UpdateTrayVisuals();
+                ScheduleTrayUpdate();
             });
         }
 
         if (e.PropertyName == nameof(BudgetViewModel.FloatingWidgetDockedToTaskbar))
         {
-            RunOnUi(() => _dockWidgetMenuItem.Checked = _viewModel.FloatingWidgetDockedToTaskbar);
+            RunOnUi(() =>
+            {
+                if (_disposed) return;
+                _dockWidgetMenuItem.Checked = _viewModel.FloatingWidgetDockedToTaskbar;
+            });
         }
     }
 
@@ -437,14 +463,7 @@ public sealed class TrayController : IDisposable
             nameof(AntigravityViewModel.PinnedBucketId) or
             nameof(AntigravityViewModel.ExtraTrayBuckets))
         {
-            RunOnUi(() =>
-            {
-                UpdateTrayVisuals();
-                if (_trayTooltipWindow is { IsVisible: true })
-                {
-                    ShowTrayTooltip();
-                }
-            });
+            ScheduleTrayUpdate(refreshTooltip: true);
         }
     }
 
@@ -768,6 +787,7 @@ public sealed class TrayController : IDisposable
 
     public void Dispose()
     {
+        _disposed = true;
         _tooltipHoverTimer.Stop();
         _tooltipLeaveTimer.Stop();
         _viewModel.PropertyChanged -= OnViewModelPropertyChanged;

@@ -211,6 +211,38 @@ public sealed class VerticalStackWidgetLayout : IWidgetLayoutRenderer
 /// </summary>
 public static class WidgetMetricCardBuilder
 {
+    private static readonly System.Windows.Media.FontFamily MonoFontFamily = new("Cascadia Mono, Consolas, Segoe UI");
+    private static readonly BlurEffect FrozenGlowBlur = Freeze(new BlurEffect { Radius = 7 });
+    private static readonly DropShadowEffect FrozenBarTextShadow = Freeze(new DropShadowEffect
+    {
+        BlurRadius = 4,
+        ShadowDepth = 1,
+        Direction = 270,
+        Opacity = 0.65,
+        Color = MediaColor.FromRgb(0, 0, 0)
+    });
+    private static readonly LinearGradientBrush FrozenBarSheen = Freeze(new LinearGradientBrush
+    {
+        StartPoint = new WpfPoint(0, 0),
+        EndPoint = new WpfPoint(0, 1),
+        GradientStops =
+        [
+            new GradientStop(MediaColor.FromArgb(0x46, 255, 255, 255), 0.0),
+            new GradientStop(MediaColor.FromArgb(0x10, 255, 255, 255), 0.65),
+            new GradientStop(MediaColor.FromArgb(0x00, 255, 255, 255), 1.0)
+        ]
+    });
+
+    private static T Freeze<T>(T freezable) where T : Freezable
+    {
+        if (freezable.CanFreeze)
+        {
+            freezable.Freeze();
+        }
+
+        return freezable;
+    }
+
     public readonly record struct StatusPalette(MediaColor Start, MediaColor Mid, MediaColor End, MediaColor Glow);
 
     public static StatusPalette GetPalette(PacingStatus status) => status switch
@@ -266,7 +298,7 @@ public static class WidgetMetricCardBuilder
         var progress = Math.Clamp(row.Progress, 0.0, 1.0);
         var fillRadius = Math.Max(2.0, cornerRadius - 0.5);
 
-        var fillGrad = new LinearGradientBrush
+        var fillGrad = Freeze(new LinearGradientBrush
         {
             StartPoint = new WpfPoint(0, 0.5),
             EndPoint = new WpfPoint(1, 0.5),
@@ -276,11 +308,11 @@ public static class WidgetMetricCardBuilder
                 new GradientStop(pal.Mid, 0.55),
                 new GradientStop(pal.End, 1.0)
             ]
-        };
+        });
 
-        var trackBrush = new SolidColorBrush(isDark
+        var trackBrush = Freeze(new SolidColorBrush(isDark
             ? MediaColor.FromArgb(ctx.IsNativeTaskbarBlend ? (byte)30 : (byte)34, 255, 255, 255)
-            : MediaColor.FromArgb(ctx.IsNativeTaskbarBlend ? (byte)22 : (byte)24, 15, 23, 42));
+            : MediaColor.FromArgb(ctx.IsNativeTaskbarBlend ? (byte)22 : (byte)24, 15, 23, 42)));
 
         System.Windows.Media.Brush cellBackground;
         if (ctx.IsNativeTaskbarBlend)
@@ -298,7 +330,7 @@ public static class WidgetMetricCardBuilder
             var tintEnd = isDark
                 ? MediaColor.FromRgb(26, 30, 38)
                 : MediaColor.FromRgb(226, 232, 240);
-            cellBackground = new LinearGradientBrush
+            cellBackground = Freeze(new LinearGradientBrush
             {
                 StartPoint = new WpfPoint(0, 0.5),
                 EndPoint = new WpfPoint(1, 0.5),
@@ -307,7 +339,7 @@ public static class WidgetMetricCardBuilder
                     new GradientStop(MediaColor.FromArgb(isDark ? (byte)215 : (byte)195, tintStart.R, tintStart.G, tintStart.B), 0.0),
                     new GradientStop(MediaColor.FromArgb(isDark ? (byte)175 : (byte)160, tintEnd.R, tintEnd.G, tintEnd.B), 1.0)
                 ]
-            };
+            });
         }
         else
         {
@@ -336,17 +368,7 @@ public static class WidgetMetricCardBuilder
                     {
                         VerticalAlignment = VerticalAlignment.Top,
                         Height = Math.Max(3.0, cellHeight * 0.44),
-                        Background = new LinearGradientBrush
-                        {
-                            StartPoint = new WpfPoint(0, 0),
-                            EndPoint = new WpfPoint(0, 1),
-                            GradientStops =
-                            [
-                                new GradientStop(MediaColor.FromArgb(0x46, 255, 255, 255), 0.0),
-                                new GradientStop(MediaColor.FromArgb(0x10, 255, 255, 255), 0.65),
-                                new GradientStop(MediaColor.FromArgb(0x00, 255, 255, 255), 1.0)
-                            ]
-                        }
+                        Background = FrozenBarSheen
                     };
 
                     grid.Children.Add(new Border
@@ -367,13 +389,13 @@ public static class WidgetMetricCardBuilder
                             HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
                             Width = 10,
                             IsHitTestVisible = false,
-                            Background = new SolidColorBrush(MediaColor.FromArgb(
+                            Background = Freeze(new SolidColorBrush(MediaColor.FromArgb(
                                 isDark ? (byte)165 : (byte)115,
                                 pal.Glow.R,
                                 pal.Glow.G,
-                                pal.Glow.B)),
+                                pal.Glow.B))),
                             Margin = new Thickness(Math.Max(0, fillWidth - 5.0), 0, 0, 0),
-                            Effect = new BlurEffect { Radius = 7 }
+                            Effect = FrozenGlowBlur
                         });
                     }
                 }
@@ -417,9 +439,9 @@ public static class WidgetMetricCardBuilder
                             HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
                             Width = 10,
                             IsHitTestVisible = false,
-                            Background = new SolidColorBrush(MediaColor.FromArgb(185, pal.Glow.R, pal.Glow.G, pal.Glow.B)),
+                            Background = Freeze(new SolidColorBrush(MediaColor.FromArgb(185, pal.Glow.R, pal.Glow.G, pal.Glow.B))),
                             Margin = new Thickness(Math.Max(0, fillWidth - 5.0), 0, 0, 0),
-                            Effect = new BlurEffect { Radius = 7 }
+                            Effect = FrozenGlowBlur
                         });
                     }
 
@@ -435,21 +457,14 @@ public static class WidgetMetricCardBuilder
         var fontSize = compactTypography
             ? Math.Clamp(cellHeight * 0.52, 8.5, 13.5)
             : Math.Clamp(cellHeight * 0.42, 9.5, 24.0);
-        var fg = new SolidColorBrush(isDark ? MediaColor.FromRgb(250, 252, 255) : MediaColor.FromRgb(18, 22, 28));
-        var labelFg = new SolidColorBrush(isDark ? MediaColor.FromArgb(220, 255, 255, 255) : MediaColor.FromArgb(190, 15, 23, 42));
+        var fg = Freeze(new SolidColorBrush(isDark ? MediaColor.FromRgb(250, 252, 255) : MediaColor.FromRgb(18, 22, 28)));
+        var labelFg = Freeze(new SolidColorBrush(isDark ? MediaColor.FromArgb(220, 255, 255, 255) : MediaColor.FromArgb(190, 15, 23, 42)));
         var valueBrush = ctx.IconStyle == MenuBarIconStyle.ColoredText
-            ? new SolidColorBrush(isDark ? pal.End : pal.Start)
+            ? Freeze(new SolidColorBrush(isDark ? pal.End : pal.Start))
             : fg;
 
         DropShadowEffect? CreateShadow() => isDark && ctx.IconStyle == MenuBarIconStyle.Bar
-            ? new DropShadowEffect
-            {
-                BlurRadius = 4,
-                ShadowDepth = 1,
-                Direction = 270,
-                Opacity = 0.65,
-                Color = MediaColor.FromRgb(0, 0, 0)
-            }
+            ? FrozenBarTextShadow
             : null;
 
         FrameworkElement? BuildLeadIndicator()
@@ -504,13 +519,13 @@ public static class WidgetMetricCardBuilder
                     Margin = new Thickness(0, 0, 4, 0),
                     VerticalAlignment = VerticalAlignment.Center,
                     Fill = fillGrad,
-                    Effect = new DropShadowEffect
+                    Effect = Freeze(new DropShadowEffect
                     {
                         BlurRadius = 6,
                         ShadowDepth = 0,
                         Color = pal.Glow,
                         Opacity = isDark ? 0.85 : 0.45
-                    }
+                    })
                 };
             }
 
@@ -541,7 +556,7 @@ public static class WidgetMetricCardBuilder
             leftStack.Children.Add(new TextBlock
             {
                 Text = row.ShortLabel,
-                FontFamily = new System.Windows.Media.FontFamily("Cascadia Mono, Consolas, Segoe UI"),
+                FontFamily = MonoFontFamily,
                 FontWeight = FontWeights.Bold,
                 FontSize = Math.Max(8.0, fontSize * 0.86),
                 Foreground = labelFg,
@@ -554,7 +569,7 @@ public static class WidgetMetricCardBuilder
             var valueBlock = new TextBlock
             {
                 Text = row.DisplayText,
-                FontFamily = new System.Windows.Media.FontFamily("Cascadia Mono, Consolas, Segoe UI"),
+                FontFamily = MonoFontFamily,
                 FontWeight = FontWeights.SemiBold,
                 FontSize = fontSize,
                 Foreground = valueBrush,
@@ -591,7 +606,7 @@ public static class WidgetMetricCardBuilder
             centerStack.Children.Add(new TextBlock
             {
                 Text = displayText,
-                FontFamily = new System.Windows.Media.FontFamily("Cascadia Mono, Consolas, Segoe UI"),
+                FontFamily = MonoFontFamily,
                 FontWeight = FontWeights.SemiBold,
                 FontSize = fontSize,
                 Foreground = valueBrush,

@@ -37,6 +37,7 @@ public partial class PopoverWindow : Window
     private string? _selectedModel;
     private ModelRange _selectedRange;
     private bool _agVariantsExpanded;
+    private bool _refreshPending;
     private readonly HashSet<string> _expandedUnusedGroups = new(StringComparer.OrdinalIgnoreCase);
 
     public PopoverWindow(
@@ -99,14 +100,26 @@ public partial class PopoverWindow : Window
     }
 
     private void OnAnyViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e) =>
-        Dispatcher.BeginInvoke(RefreshDisplay);
+        ScheduleRefresh();
 
     private void OnSystemPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
     {
         if (e.Category == UserPreferenceCategory.General)
         {
-            Dispatcher.BeginInvoke(RefreshDisplay);
+            ScheduleRefresh();
         }
+    }
+
+    private void ScheduleRefresh()
+    {
+        if (_refreshPending) return;
+        _refreshPending = true;
+        Dispatcher.BeginInvoke(() =>
+        {
+            _refreshPending = false;
+            if (!IsVisible) return;
+            RefreshDisplay();
+        });
     }
 
     private ProviderKind ResolveEffectiveProvider()

@@ -45,6 +45,9 @@ public partial class FloatingWidgetWindow : Window
     private bool _isContextMenuOpen;
     private int _lastRowCount = 1;
     private bool _lastDockedState;
+    private bool _visualUpdatePending;
+    private bool _pendingForceDockLayout;
+    private bool _pendingOpacityApply;
 
     // Docked pointer interaction state (click vs horizontal drag vs vertical undock)
     private bool _isPointerDownDocked;
@@ -106,19 +109,54 @@ public partial class FloatingWidgetWindow : Window
     private bool UsesNativeTaskbarBlend =>
         IsDocked && _viewModel.DockedWidgetStyle == DockedWidgetVisualStyle.NativeTaskbarBlend;
 
-    private void OnAnyProviderPropertyChanged(object? sender, PropertyChangedEventArgs e) =>
+    private void ScheduleVisualUpdate(bool forceDockLayout = false, bool applyOpacity = false)
+    {
+        if (forceDockLayout) _pendingForceDockLayout = true;
+        if (applyOpacity) _pendingOpacityApply = true;
+        if (_visualUpdatePending) return;
+
+        _visualUpdatePending = true;
         Dispatcher.BeginInvoke(() =>
         {
-            var layoutChanged = e.PropertyName is
-                nameof(AntigravityViewModel.IsEnabled) or
-                nameof(AntigravityViewModel.IsActive) or
-                nameof(AntigravityViewModel.ResolvedCliPath);
+            _visualUpdatePending = false;
+            var forceDock = _pendingForceDockLayout;
+            var reapplyOpacity = _pendingOpacityApply;
+            _pendingForceDockLayout = false;
+            _pendingOpacityApply = false;
+            if (!IsLoaded) return;
+
             UpdateVisuals();
-            if (IsDocked)
+            if (reapplyOpacity)
             {
-                _dockController.ReconcileNow(forceLayout: layoutChanged);
+                ApplyWindowOpacity(animate: false);
+            }
+
+            if (IsDocked && forceDock)
+            {
+                _dockController.ReconcileNow(forceLayout: true);
             }
         });
+    }
+
+    private void OnAnyProviderPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is
+            nameof(AntigravityViewModel.AvailableModels) or
+            nameof(AntigravityViewModel.IsLoadingModels) or
+            nameof(AntigravityViewModel.ModelsError) or
+            nameof(AntigravityViewModel.History) or
+            nameof(AntigravityViewModel.LastUpdated) or
+            nameof(AntigravityViewModel.RelativeLastUpdated))
+        {
+            return;
+        }
+
+        var layoutChanged = e.PropertyName is
+            nameof(AntigravityViewModel.IsEnabled) or
+            nameof(AntigravityViewModel.IsActive) or
+            nameof(AntigravityViewModel.ResolvedCliPath);
+        ScheduleVisualUpdate(forceDockLayout: layoutChanged);
+    }
 
     private void OnSourceInitialized(object? sender, EventArgs e)
     {
@@ -128,46 +166,53 @@ public partial class FloatingWidgetWindow : Window
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        Dispatcher.BeginInvoke(() =>
+        if (e.PropertyName == nameof(BudgetViewModel.FloatingWidgetOpacity))
         {
-            if (e.PropertyName == nameof(BudgetViewModel.FloatingWidgetOpacity))
-            {
-                ApplyWindowOpacity(animate: false);
-                return;
-            }
+            Dispatcher.BeginInvoke(() => ApplyWindowOpacity(animate: false));
+            return;
+        }
 
-            if (e.PropertyName == nameof(BudgetViewModel.FloatingWidgetDockedToTaskbar))
-            {
-                HandleDockModeTransition();
-                return;
-            }
+        if (e.PropertyName == nameof(BudgetViewModel.FloatingWidgetDockedToTaskbar))
+        {
+            Dispatcher.BeginInvoke(HandleDockModeTransition);
+            return;
+        }
 
-            if (e.PropertyName is
-                nameof(BudgetViewModel.TaskbarWidgetLayout) or
-                nameof(BudgetViewModel.FloatingWidgetMetrics) or
-                nameof(BudgetViewModel.IconStyle) or
-                nameof(BudgetViewModel.LiteLLMEnabled) or
-                nameof(BudgetViewModel.IsLiteLLMActive) or
-                nameof(BudgetViewModel.EndpointUrl))
-            {
-                UpdateVisuals();
-                if (IsDocked)
-                {
-                    _dockController.ReconcileNow(forceLayout: true);
-                }
+        if (e.PropertyName is
+            nameof(BudgetViewModel.DailyActivity) or
+            nameof(BudgetViewModel.SpendLogs) or
+            nameof(BudgetViewModel.DailySpend) or
+            nameof(BudgetViewModel.SafeSpendLine) or
+            nameof(BudgetViewModel.AvailableModelGroups) or
+            nameof(BudgetViewModel.HasDailyActivity) or
+            nameof(BudgetViewModel.LastUpdated) or
+            nameof(BudgetViewModel.RelativeLastUpdated) or
+            nameof(BudgetViewModel.NextRefresh) or
+            nameof(BudgetViewModel.NextRefreshMinutes) or
+            nameof(BudgetViewModel.CurrentPeriodStart))
+        {
+            return;
+        }
 
-                return;
-            }
+        if (e.PropertyName is
+            nameof(BudgetViewModel.TaskbarWidgetLayout) or
+            nameof(BudgetViewModel.FloatingWidgetMetrics) or
+            nameof(BudgetViewModel.IconStyle) or
+            nameof(BudgetViewModel.LiteLLMEnabled) or
+            nameof(BudgetViewModel.IsLiteLLMActive) or
+            nameof(BudgetViewModel.EndpointUrl))
+        {
+            ScheduleVisualUpdate(forceDockLayout: true);
+            return;
+        }
 
-            if (e.PropertyName == nameof(BudgetViewModel.DockedWidgetStyle))
-            {
-                UpdateVisuals();
-                ApplyWindowOpacity(animate: false);
-                return;
-            }
+        if (e.PropertyName == nameof(BudgetViewModel.DockedWidgetStyle))
+        {
+            ScheduleVisualUpdate(applyOpacity: true);
+            return;
+        }
 
-            UpdateVisuals();
-        });
+        ScheduleVisualUpdate();
     }
 
     private void OnSystemPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)

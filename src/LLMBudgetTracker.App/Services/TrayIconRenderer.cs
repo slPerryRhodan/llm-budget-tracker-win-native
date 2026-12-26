@@ -16,6 +16,7 @@ public static class TrayIconRenderer
 {
     private const int SmCxSmIcon = 49;
     private static readonly SKColor ErrorRed = new(239, 68, 68);
+    private static readonly SKTypeface BoldSegoeTypeface = SKTypeface.FromFamilyName("Segoe UI", SKFontStyle.Bold);
 
     public static int GetTaskbarIconPixelSize()
     {
@@ -389,8 +390,7 @@ public static class TrayIconRenderer
         var maxWidth = Math.Max(4f, targetRect.Width);
         var maxHeight = Math.Max(4f, targetRect.Height * heightRatio);
 
-        using var typeface = SKTypeface.FromFamilyName("Segoe UI", SKFontStyle.Bold);
-        using var font = CreateFittedFont(typeface, text, maxWidth, maxHeight);
+        using var font = CreateFittedFont(BoldSegoeTypeface, text, maxWidth, maxHeight);
         font.MeasureText(text, out var bounds);
 
         var x = targetRect.MidX - bounds.MidX;

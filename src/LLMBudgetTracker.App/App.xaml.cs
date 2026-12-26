@@ -10,6 +10,7 @@ public partial class App : System.Windows.Application
     private const string SingleInstanceMutexName = @"Local\LLMBudgetTracker_SingleInstance";
 
     private Mutex? _instanceMutex;
+    private JsonSettingsStore? _settingsStore;
     private WindowsNetworkMonitor? _networkMonitor;
     private BudgetViewModel? _budgetViewModel;
     private AntigravityViewModel? _antigravityViewModel;
@@ -28,7 +29,8 @@ public partial class App : System.Windows.Application
             return;
         }
 
-        var settingsStore = new JsonSettingsStore();
+        _settingsStore = new JsonSettingsStore();
+        var settingsStore = _settingsStore;
         var secretStore = new CredentialManagerStore();
         var encryptedStore = new AesGcmEncryptedStore();
         var autoStart = new RegistryAutoStartService();
@@ -100,6 +102,7 @@ public partial class App : System.Windows.Application
         _updateInstaller?.Dispose();
         _budgetViewModel?.Dispose();
         _networkMonitor?.Dispose();
+        _settingsStore?.Dispose();
         ReleaseSingleInstanceMutex();
         base.OnExit(e);
     }

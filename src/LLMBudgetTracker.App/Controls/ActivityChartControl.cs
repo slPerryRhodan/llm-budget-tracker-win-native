@@ -22,6 +22,10 @@ public sealed class ActivityChartControl : SKElement
     private static readonly SKColor EmeraldBar = new(16, 185, 129);
     private static readonly SKColor AmberBar = new(245, 158, 11);
     private static readonly SKColor PurpleBar = new(168, 85, 247);
+    private static readonly SKTypeface RegularTypeface = SKTypeface.FromFamilyName("Segoe UI", SKFontStyle.Normal);
+    private static readonly SKTypeface SemiBoldTypeface = SKTypeface.FromFamilyName(
+        "Segoe UI",
+        new SKFontStyle(SKFontStyleWeight.SemiBold, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright));
 
     private MetricKind _metric = MetricKind.Spend;
     private List<DaySlot> _slots = [];
@@ -208,9 +212,7 @@ public sealed class ActivityChartControl : SKElement
         var axisTextColor = _isDarkTheme ? new SKColor(156, 163, 175) : new SKColor(100, 116, 139);
         var subtleGridColor = _isDarkTheme ? new SKColor(255, 255, 255, 14) : new SKColor(0, 0, 0, 14);
 
-        using var typeface = SKTypeface.FromFamilyName("Segoe UI", SKFontStyle.Normal);
-        using var boldTypeface = SKTypeface.FromFamilyName("Segoe UI", new SKFontStyle(SKFontStyleWeight.SemiBold, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright));
-        using var axisFont = new SKFont(typeface, 10f) { Edging = SKFontEdging.Antialias };
+        using var axisFont = new SKFont(RegularTypeface, 10f) { Edging = SKFontEdging.Antialias };
 
         // 1. Billing period highlight rectangle
         DrawPeriodHighlight(canvas, plot);
@@ -223,7 +225,7 @@ public sealed class ActivityChartControl : SKElement
         {
             case MetricKind.Spend:
                 DrawSpendBars(canvas, plot, yMax);
-                DrawSafeSpendCurve(canvas, plot, yMax, typeface);
+                DrawSafeSpendCurve(canvas, plot, yMax, RegularTypeface);
                 break;
 
             case MetricKind.Tokens:
@@ -253,7 +255,7 @@ public sealed class ActivityChartControl : SKElement
         // 5. Interactive hover rule + floating value pill
         if (_hoveredIndex is { } hoverIdx && hoverIdx >= 0 && hoverIdx < _slots.Count)
         {
-            DrawHoverOverlay(canvas, plot, hoverIdx, boldTypeface);
+            DrawHoverOverlay(canvas, plot, hoverIdx, SemiBoldTypeface);
         }
 
         canvas.Restore();

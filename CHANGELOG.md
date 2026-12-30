@@ -4,6 +4,16 @@ All notable changes to **LLM Budget Tracker (Windows)** are documented in this f
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.3] - 2026-12-30
+
+### Added
+
+* **Floating Widget Borderless Blend Style & Horizontal Strip Layout (`FloatingWidgetWindow`, `WidgetLayoutStrategy`, `TaskbarWidgetOptions`, `SettingsWindow`, `ShellPreferencesViewModel`)**
+  * Added **Multi-Metric Layout** (`Row stack` / `Horizontal strip`) and **Visual Style** (`Smoked glass pill` / `Borderless blend`) controls for floating mode under **Settings → Taskbar & Widget**, unifying the `NativeTaskbarBlend` visual style label as **Borderless blend** across both docked and floating modes.
+  * Enabled horizontal side-by-side multi-metric rendering in floating mode (up to 680 DIPs wide) with independent per-layout width/height persistence (`WindowBoundsPersistence`) and automatic work-area clamping (`ScreenPlacementMath.ClampDipRectOriginToWorkArea`) when switching layouts, restoring bounds, or undocking from the taskbar.
+* **Tests**
+  * Added unit and Windows integration tests in `TaskbarDockingTests`, `ScreenPlacementTests`, and `WindowsServicesTests` covering floating layout/style storage, work-area clamping, and per-layout floating widget size persistence.
+
 ## [0.3.2] - 2026-12-27
 
 ### Fixed

@@ -182,4 +182,37 @@ public static class ScreenPlacementMath
         var maxTop = Math.Max(minTop, screenBottom - tooltipPxHeight - edgeMarginPx);
         return (left, Math.Clamp(top, minTop, maxTop));
     }
+
+    /// <summary>
+    /// Clamps a DIP window origin into <paramref name="dipWorkArea"/> only when the rectangle
+    /// overflows past an edge (for example, when a floating widget expands into a wider horizontal strip).
+    /// </summary>
+    public static (double Left, double Top) ClampDipRectOriginToWorkArea(
+        LayoutRect dipRect,
+        LayoutRect dipWorkArea,
+        double edgeMargin = 6.0)
+    {
+        if (dipWorkArea.IsEmpty)
+        {
+            return (dipRect.Left, dipRect.Top);
+        }
+
+        var minLeft = dipWorkArea.Left + edgeMargin;
+        var maxLeft = Math.Max(minLeft, dipWorkArea.Right - dipRect.Width - edgeMargin);
+        var left = dipRect.Left < dipWorkArea.Left
+            ? minLeft
+            : dipRect.Right > dipWorkArea.Right
+                ? maxLeft
+                : dipRect.Left;
+
+        var minTop = dipWorkArea.Top + edgeMargin;
+        var maxTop = Math.Max(minTop, dipWorkArea.Bottom - dipRect.Height - edgeMargin);
+        var top = dipRect.Top < dipWorkArea.Top
+            ? minTop
+            : dipRect.Bottom > dipWorkArea.Bottom
+                ? maxTop
+                : dipRect.Top;
+
+        return (left, top);
+    }
 }

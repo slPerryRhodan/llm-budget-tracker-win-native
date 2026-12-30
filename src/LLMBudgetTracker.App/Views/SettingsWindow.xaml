@@ -395,7 +395,7 @@
 
                                     <DockPanel x:Name="DockedStyleRow" Margin="0,0,0,10">
                                         <TextBlock DockPanel.Dock="Left"
-                                                   Text="Taskbar Visual Style"
+                                                   Text="Visual Style"
                                                    VerticalAlignment="Center" />
                                         <ComboBox x:Name="DockedStyleCombo"
                                                   DockPanel.Dock="Right"
@@ -419,6 +419,26 @@
 
                                 <!-- Floating-only controls -->
                                 <StackPanel x:Name="FloatingOnlyOptionsPanel" Visibility="Collapsed">
+                                    <DockPanel x:Name="FloatingLayoutRow" Margin="0,0,0,10">
+                                        <TextBlock DockPanel.Dock="Left"
+                                                   Text="Multi-Metric Layout"
+                                                   VerticalAlignment="Center" />
+                                        <ComboBox x:Name="FloatingLayoutCombo"
+                                                  DockPanel.Dock="Right"
+                                                  Width="190"
+                                                  SelectionChanged="OnFloatingOptionsChanged" />
+                                    </DockPanel>
+
+                                    <DockPanel x:Name="FloatingStyleRow" Margin="0,0,0,10">
+                                        <TextBlock DockPanel.Dock="Left"
+                                                   Text="Visual Style"
+                                                   VerticalAlignment="Center" />
+                                        <ComboBox x:Name="FloatingStyleCombo"
+                                                  DockPanel.Dock="Right"
+                                                  Width="190"
+                                                  SelectionChanged="OnFloatingOptionsChanged" />
+                                    </DockPanel>
+
                                     <CheckBox x:Name="FloatingWidgetTopmostCheckBox"
                                               Content="Keep floating widget always on top of other windows"
                                               Margin="0,0,0,10"

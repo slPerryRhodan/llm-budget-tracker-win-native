@@ -94,4 +94,34 @@ public sealed class ScreenPlacementTests
 
         Assert.Equal(54, topForTopTaskbar);
     }
+
+    [Fact]
+    public void ClampDipRectOriginToWorkArea_PreservesInBoundsOriginAndClampsOverflow()
+    {
+        var work = new LayoutRect(0, 0, 1280, 680);
+
+        // Already inside work area -> origin stays unchanged
+        var (keptLeft, keptTop) = ScreenPlacementMath.ClampDipRectOriginToWorkArea(
+            new LayoutRect(400, 200, 300, 28),
+            work,
+            edgeMargin: 6);
+        Assert.Equal(400, keptLeft);
+        Assert.Equal(200, keptTop);
+
+        // Expanding into a wider horizontal strip near right edge -> shifts left cleanly
+        var (clampedLeft, clampedTop) = ScreenPlacementMath.ClampDipRectOriginToWorkArea(
+            new LayoutRect(1140, 660, 360, 28),
+            work,
+            edgeMargin: 6);
+        Assert.Equal(1280 - 360 - 6, clampedLeft);
+        Assert.Equal(680 - 28 - 6, clampedTop);
+
+        // Overflowing top-left -> clamps inside margin
+        var (minLeft, minTop) = ScreenPlacementMath.ClampDipRectOriginToWorkArea(
+            new LayoutRect(-20, -10, 180, 28),
+            work,
+            edgeMargin: 6);
+        Assert.Equal(6, minLeft);
+        Assert.Equal(6, minTop);
+    }
 }

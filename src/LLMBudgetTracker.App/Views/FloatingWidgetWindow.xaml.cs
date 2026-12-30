@@ -41,6 +41,7 @@ public partial class FloatingWidgetWindow : Window
     private bool _isContextMenuOpen;
     private int _lastRowCount = 1;
     private bool _lastDockedState;
+    private FloatingWidgetLayoutMode _lastFloatingLayout;
     private bool _visualUpdatePending;
     private bool _pendingForceDockLayout;
     private bool _pendingOpacityApply;
@@ -78,8 +79,17 @@ public partial class FloatingWidgetWindow : Window
 
         _dockController = new TaskbarDockController(this);
         _lastDockedState = _viewModel.FloatingWidgetDockedToTaskbar;
+        _lastFloatingLayout = _viewModel.FloatingWidgetLayout;
 
-        WindowBoundsPersistence.RestoreFloatingWidgetPosition(this, _settings);
+        var initialRows = CollectActiveRows();
+        _lastRowCount = Math.Max(1, initialRows.Count);
+        var (defaultFloatW, defaultFloatH) = ComputeDefaultFloatingSize(_lastFloatingLayout, initialRows);
+        WindowBoundsPersistence.RestoreFloatingWidgetPosition(
+            this,
+            _settings,
+            _lastFloatingLayout,
+            fallbackWidth: defaultFloatW,
+            fallbackHeight: defaultFloatH);
 
         SourceInitialized += OnSourceInitialized;
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
@@ -105,7 +115,11 @@ public partial class FloatingWidgetWindow : Window
 
     private bool IsDocked => _viewModel.FloatingWidgetDockedToTaskbar;
 
-    private bool UsesNativeTaskbarBlend =>
+    private bool UsesBorderlessBlend => IsDocked
+        ? _viewModel.DockedWidgetStyle == DockedWidgetVisualStyle.NativeTaskbarBlend
+        : _viewModel.FloatingWidgetStyle == DockedWidgetVisualStyle.NativeTaskbarBlend;
+
+    private bool LocksFullOpacity =>
         IsDocked && _viewModel.DockedWidgetStyle == DockedWidgetVisualStyle.NativeTaskbarBlend;
 
     private void ScheduleVisualUpdate(bool forceDockLayout = false, bool applyOpacity = false)
@@ -177,6 +191,12 @@ public partial class FloatingWidgetWindow : Window
             return;
         }
 
+        if (e.PropertyName == nameof(BudgetViewModel.FloatingWidgetLayout))
+        {
+            Dispatcher.BeginInvoke(HandleFloatingLayoutTransition);
+            return;
+        }
+
         if (e.PropertyName == nameof(BudgetViewModel.FloatingWidgetTopmost))
         {
             Dispatcher.BeginInvoke(() =>
@@ -218,7 +238,9 @@ public partial class FloatingWidgetWindow : Window
             return;
         }
 
-        if (e.PropertyName == nameof(BudgetViewModel.DockedWidgetStyle))
+        if (e.PropertyName is
+            nameof(BudgetViewModel.DockedWidgetStyle) or
+            nameof(BudgetViewModel.FloatingWidgetStyle))
         {
             ScheduleVisualUpdate(applyOpacity: true);
             return;
@@ -277,9 +299,19 @@ public partial class FloatingWidgetWindow : Window
 
         if (!nowDocked && _lastDockedState)
         {
-            // Leaving docked mode via Settings/menu -> restore floating dimensions cleanly.
+            // Leaving docked mode via Settings/menu -> restore active floating layout dimensions cleanly.
             _dockController.Configure(false, null, null, _ => Width, (_, _, _) => { });
-            WindowBoundsPersistence.RestoreFloatingWidgetPosition(this, _settings);
+            var activeLayout = _viewModel.FloatingWidgetLayout;
+            _lastFloatingLayout = activeLayout;
+            var rows = CollectActiveRows();
+            _lastRowCount = Math.Max(1, rows.Count);
+            var (fallbackW, fallbackH) = ComputeDefaultFloatingSize(activeLayout, rows);
+            WindowBoundsPersistence.RestoreFloatingWidgetPosition(
+                this,
+                _settings,
+                activeLayout,
+                fallbackWidth: fallbackW,
+                fallbackHeight: fallbackH);
             Topmost = _viewModel.FloatingWidgetTopmost;
             _dockController.ApplyTopmostZOrder(_viewModel.FloatingWidgetTopmost);
         }
@@ -293,7 +325,7 @@ public partial class FloatingWidgetWindow : Window
             var cy = (int)Math.Round((Top + Height / 2.0) * dpiY);
             if (TaskbarDockController.FindTaskbarContainingPhysicalPoint(cx, cy) is null)
             {
-                WindowBoundsPersistence.SaveFloatingWidgetPosition(this, _settings);
+                WindowBoundsPersistence.SaveFloatingWidgetPosition(this, _settings, _lastFloatingLayout);
             }
         }
 
@@ -302,6 +334,67 @@ public partial class FloatingWidgetWindow : Window
         SyncDockingMode(forceLayout: true);
         UpdateVisuals();
         ApplyWindowOpacity(animate: false);
+    }
+
+    private void HandleFloatingLayoutTransition()
+    {
+        var newLayout = _viewModel.FloatingWidgetLayout;
+        if (_lastFloatingLayout == newLayout)
+        {
+            return;
+        }
+
+        if (!IsDocked)
+        {
+            WindowBoundsPersistence.SaveFloatingWidgetSize(Width, Height, _settings, _lastFloatingLayout);
+        }
+
+        _lastFloatingLayout = newLayout;
+        if (IsDocked)
+        {
+            return;
+        }
+
+        var rows = CollectActiveRows();
+        _lastRowCount = Math.Max(1, rows.Count);
+        var (targetW, targetH) = ResolveFloatingSizeForLayout(newLayout, rows);
+        Width = targetW;
+        Height = targetH;
+        WindowBoundsPersistence.ClampFloatingWidgetToWorkArea(this);
+        WindowBoundsPersistence.SaveFloatingWidgetPosition(this, _settings, newLayout);
+        UpdateVisuals();
+    }
+
+    private (double Width, double Height) ComputeDefaultFloatingSize(
+        FloatingWidgetLayoutMode layout,
+        IReadOnlyList<FloatingWidgetRow> rows)
+    {
+        var rowCount = Math.Max(1, rows.Count);
+        if (layout == FloatingWidgetLayoutMode.HorizontalStrip)
+        {
+            var preferredWidth = Math.Clamp(
+                WidgetLayoutFactory.MeasureHorizontalStripWidth(rows, _viewModel.IconStyle),
+                WindowBoundsPersistence.MinFloatingWidgetWidth,
+                WindowBoundsPersistence.MaxFloatingWidgetWidth);
+            return (preferredWidth, WindowBoundsPersistence.DefaultFloatingHorizontalHeight);
+        }
+
+        var recommendedHeight = rowCount == 1
+            ? WindowBoundsPersistence.DefaultFloatingWidgetHeight
+            : Math.Clamp(
+                rowCount * 22.0 + 4.0,
+                WindowBoundsPersistence.MinFloatingWidgetHeight,
+                WindowBoundsPersistence.MaxFloatingWidgetHeight);
+        return (WindowBoundsPersistence.DefaultFloatingWidgetWidth, recommendedHeight);
+    }
+
+    private (double Width, double Height) ResolveFloatingSizeForLayout(
+        FloatingWidgetLayoutMode layout,
+        IReadOnlyList<FloatingWidgetRow> rows)
+    {
+        var (savedW, savedH) = WindowBoundsPersistence.LoadFloatingWidgetSize(_settings, layout);
+        var (defaultW, defaultH) = ComputeDefaultFloatingSize(layout, rows);
+        return (savedW ?? defaultW, savedH ?? defaultH);
     }
 
     private void SyncDockingMode(bool forceLayout)
@@ -372,8 +465,8 @@ public partial class FloatingWidgetWindow : Window
 
     private void ApplyWindowOpacity(bool animate)
     {
-        // Native Taskbar Blend always stays at 100% window opacity so text and bars stay sharp on the taskbar.
-        if (UsesNativeTaskbarBlend)
+        // Docked Borderless Blend stays at 100% window opacity so text and bars stay sharp on the taskbar.
+        if (LocksFullOpacity)
         {
             BeginAnimation(OpacityProperty, null);
             Opacity = 1.0;
@@ -471,13 +564,32 @@ public partial class FloatingWidgetWindow : Window
         var rowCount = Math.Max(1, rows.Count);
         if (!IsDocked && rowCount != _lastRowCount)
         {
-            var recommendedHeight = Math.Clamp(
-                rowCount * 22.0 + 4.0,
-                WindowBoundsPersistence.MinFloatingWidgetHeight,
-                WindowBoundsPersistence.MaxFloatingWidgetHeight);
-            if ((rowCount > 1 && Height < recommendedHeight - 2.0) || (rowCount == 1 && _lastRowCount > 1))
+            var activeLayout = _viewModel.FloatingWidgetLayout;
+            if (activeLayout == FloatingWidgetLayoutMode.HorizontalStrip)
             {
-                Height = rowCount == 1 ? WindowBoundsPersistence.DefaultFloatingWidgetHeight : recommendedHeight;
+                var preferredWidth = Math.Clamp(
+                    WidgetLayoutFactory.MeasureHorizontalStripWidth(rows, _viewModel.IconStyle),
+                    WindowBoundsPersistence.MinFloatingWidgetWidth,
+                    WindowBoundsPersistence.MaxFloatingWidgetWidth);
+                if ((rowCount > _lastRowCount && Width < preferredWidth - 2.0) || rowCount < _lastRowCount)
+                {
+                    Width = preferredWidth;
+                    WindowBoundsPersistence.ClampFloatingWidgetToWorkArea(this);
+                    WindowBoundsPersistence.SaveFloatingWidgetPosition(this, _settings, activeLayout);
+                }
+            }
+            else
+            {
+                var recommendedHeight = Math.Clamp(
+                    rowCount * 22.0 + 4.0,
+                    WindowBoundsPersistence.MinFloatingWidgetHeight,
+                    WindowBoundsPersistence.MaxFloatingWidgetHeight);
+                if ((rowCount > 1 && Height < recommendedHeight - 2.0) || (rowCount == 1 && _lastRowCount > 1))
+                {
+                    Height = rowCount == 1 ? WindowBoundsPersistence.DefaultFloatingWidgetHeight : recommendedHeight;
+                    WindowBoundsPersistence.ClampFloatingWidgetToWorkArea(this);
+                    WindowBoundsPersistence.SaveFloatingWidgetPosition(this, _settings, activeLayout);
+                }
             }
 
             _lastRowCount = rowCount;
@@ -487,7 +599,7 @@ public partial class FloatingWidgetWindow : Window
             _lastRowCount = rowCount;
         }
 
-        var isNativeBlend = UsesNativeTaskbarBlend;
+        var isNativeBlend = UsesBorderlessBlend;
         var isDark = IsDocked ? ThemeHelper.IsDarkTaskbarTheme() : ThemeHelper.IsDarkAppTheme(this);
         var worstStatus = rows.Select(r => r.PacingStatus).OrderByDescending(StatusSeverity).FirstOrDefault();
         var primaryRow = rows[0];
@@ -563,7 +675,7 @@ public partial class FloatingWidgetWindow : Window
         }
 
         // 2. Render active layout via lightweight IWidgetLayoutRenderer
-        var renderer = WidgetLayoutFactory.Resolve(IsDocked, _viewModel.TaskbarWidgetLayout);
+        var renderer = WidgetLayoutFactory.Resolve(IsDocked, _viewModel.TaskbarWidgetLayout, _viewModel.FloatingWidgetLayout);
         var renderCtx = new WidgetRenderContext(
             Rows: rows,
             IconStyle: _viewModel.IconStyle,
@@ -725,14 +837,11 @@ public partial class FloatingWidgetWindow : Window
 
     private void TransitionDockedDragToFloatingDrag(System.Drawing.Point cursorPx)
     {
-        var savedWidth = _settings.GetDouble(StorageKeys.App.FloatingWidgetWidth);
-        var savedHeight = _settings.GetDouble(StorageKeys.App.FloatingWidgetHeight);
-        _undockFloatWidthDip = savedWidth is not null
-            ? Math.Clamp(savedWidth.Value, WindowBoundsPersistence.MinFloatingWidgetWidth, WindowBoundsPersistence.MaxFloatingWidgetWidth)
-            : WindowBoundsPersistence.DefaultFloatingWidgetWidth;
-        _undockFloatHeightDip = savedHeight is not null
-            ? Math.Clamp(savedHeight.Value, WindowBoundsPersistence.MinFloatingWidgetHeight, WindowBoundsPersistence.MaxFloatingWidgetHeight)
-            : WindowBoundsPersistence.DefaultFloatingWidgetHeight;
+        var activeLayout = _viewModel.FloatingWidgetLayout;
+        _lastFloatingLayout = activeLayout;
+        var rows = CollectActiveRows();
+        _lastRowCount = Math.Max(1, rows.Count);
+        (_undockFloatWidthDip, _undockFloatHeightDip) = ResolveFloatingSizeForLayout(activeLayout, rows);
 
         _isPointerDownDocked = false;
         _isDraggingDocked = false;
@@ -880,7 +989,7 @@ public partial class FloatingWidgetWindow : Window
         }
 
         WindowBoundsPersistence.SnapFloatingWidgetToScreenEdges(this);
-        WindowBoundsPersistence.SaveFloatingWidgetPosition(this, _settings);
+        WindowBoundsPersistence.SaveFloatingWidgetPosition(this, _settings, _viewModel.FloatingWidgetLayout);
     }
 
     // MARK: - Resize Handlers
@@ -954,7 +1063,7 @@ public partial class FloatingWidgetWindow : Window
             return;
         }
 
-        WindowBoundsPersistence.SaveFloatingWidgetPosition(this, _settings);
+        WindowBoundsPersistence.SaveFloatingWidgetPosition(this, _settings, _viewModel.FloatingWidgetLayout);
     }
 
     // MARK: - Context Menu

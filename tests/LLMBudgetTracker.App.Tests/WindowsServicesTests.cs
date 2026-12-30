@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using LLMBudgetTracker.App.Services;
+using LLMBudgetTracker.App.Views;
 using LLMBudgetTracker.Core.Models;
 using LLMBudgetTracker.Core.Services;
 using LLMBudgetTracker.Core.ViewModels;
@@ -388,6 +389,60 @@ public sealed class WindowsServicesTests
         Assert.True(TaskbarDockController.IsShellProcessName("StartMenuExperienceHost"));
         Assert.False(TaskbarDockController.IsShellProcessName("vlc"));
         Assert.False(TaskbarDockController.IsShellProcessName(null));
+    }
+
+    [Fact]
+    public void WindowBoundsPersistence_StoresFloatingSizesIndependentlyPerLayoutAndClampsTo680()
+    {
+        var dir = CreateTempDir();
+        try
+        {
+            using var store = new JsonSettingsStore(dir, saveDebounce: TimeSpan.Zero);
+
+            Assert.Equal((null, null), WindowBoundsPersistence.LoadFloatingWidgetSize(store, FloatingWidgetLayoutMode.VerticalStack));
+            Assert.Equal((null, null), WindowBoundsPersistence.LoadFloatingWidgetSize(store, FloatingWidgetLayoutMode.HorizontalStrip));
+
+            WindowBoundsPersistence.SaveFloatingWidgetSize(130, 74, store, FloatingWidgetLayoutMode.VerticalStack);
+            WindowBoundsPersistence.SaveFloatingWidgetSize(520, 30, store, FloatingWidgetLayoutMode.HorizontalStrip);
+
+            Assert.Equal((130.0, 74.0), WindowBoundsPersistence.LoadFloatingWidgetSize(store, FloatingWidgetLayoutMode.VerticalStack));
+            Assert.Equal((520.0, 30.0), WindowBoundsPersistence.LoadFloatingWidgetSize(store, FloatingWidgetLayoutMode.HorizontalStrip));
+
+            // Out-of-range dimensions clamp to allowed bounds (including raised 680px max width)
+            WindowBoundsPersistence.SaveFloatingWidgetSize(999, 5, store, FloatingWidgetLayoutMode.HorizontalStrip);
+            Assert.Equal(
+                (WindowBoundsPersistence.MaxFloatingWidgetWidth, WindowBoundsPersistence.MinFloatingWidgetHeight),
+                WindowBoundsPersistence.LoadFloatingWidgetSize(store, FloatingWidgetLayoutMode.HorizontalStrip));
+            Assert.Equal(680.0, WindowBoundsPersistence.MaxFloatingWidgetWidth);
+        }
+        finally
+        {
+            TryDeleteDir(dir);
+        }
+    }
+
+    [Fact]
+    public void WidgetLayoutFactory_ResolvesFloatingAndDockedRenderers()
+    {
+        Assert.IsType<VerticalStackWidgetLayout>(WidgetLayoutFactory.Resolve(
+            isDocked: false,
+            TaskbarWidgetLayoutMode.HorizontalStrip,
+            FloatingWidgetLayoutMode.VerticalStack));
+
+        Assert.IsType<HorizontalStripWidgetLayout>(WidgetLayoutFactory.Resolve(
+            isDocked: false,
+            TaskbarWidgetLayoutMode.CompactStack,
+            FloatingWidgetLayoutMode.HorizontalStrip));
+
+        Assert.IsType<CompactStackWidgetLayout>(WidgetLayoutFactory.Resolve(
+            isDocked: true,
+            TaskbarWidgetLayoutMode.CompactStack,
+            FloatingWidgetLayoutMode.VerticalStack));
+
+        Assert.IsType<HorizontalStripWidgetLayout>(WidgetLayoutFactory.Resolve(
+            isDocked: true,
+            TaskbarWidgetLayoutMode.HorizontalStrip,
+            FloatingWidgetLayoutMode.VerticalStack));
     }
 
     private sealed class StubSecretStore : ISecretStore

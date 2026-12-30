@@ -230,24 +230,64 @@ public static class WindowBoundsPersistence
 
     public const double DefaultFloatingWidgetWidth = 118;
     public const double MinFloatingWidgetWidth = 72;
-    public const double MaxFloatingWidgetWidth = 420;
+    public const double MaxFloatingWidgetWidth = 680;
     public const double DefaultFloatingWidgetHeight = 24;
+    public const double DefaultFloatingHorizontalHeight = 28;
     public const double MinFloatingWidgetHeight = 18;
     public const double MaxFloatingWidgetHeight = 180;
     public const double MinDockedWidgetWidth = 76;
     public const double MaxDockedWidgetWidth = 680;
 
-    public static void RestoreFloatingWidgetPosition(Window widget, ISettingsStore settings)
+    public static (double? Width, double? Height) LoadFloatingWidgetSize(
+        ISettingsStore settings,
+        FloatingWidgetLayoutMode layout)
     {
-        var savedWidth = settings.GetDouble(StorageKeys.App.FloatingWidgetWidth);
-        widget.Width = savedWidth is not null
-            ? Math.Clamp(savedWidth.Value, MinFloatingWidgetWidth, MaxFloatingWidgetWidth)
-            : DefaultFloatingWidgetWidth;
+        var widthKey = layout == FloatingWidgetLayoutMode.HorizontalStrip
+            ? StorageKeys.App.FloatingWidgetHorizontalWidth
+            : StorageKeys.App.FloatingWidgetWidth;
+        var heightKey = layout == FloatingWidgetLayoutMode.HorizontalStrip
+            ? StorageKeys.App.FloatingWidgetHorizontalHeight
+            : StorageKeys.App.FloatingWidgetHeight;
 
-        var savedHeight = settings.GetDouble(StorageKeys.App.FloatingWidgetHeight);
-        widget.Height = savedHeight is not null
-            ? Math.Clamp(savedHeight.Value, MinFloatingWidgetHeight, MaxFloatingWidgetHeight)
-            : DefaultFloatingWidgetHeight;
+        var savedWidth = settings.GetDouble(widthKey);
+        var savedHeight = settings.GetDouble(heightKey);
+        return (
+            savedWidth is double w ? Math.Clamp(w, MinFloatingWidgetWidth, MaxFloatingWidgetWidth) : null,
+            savedHeight is double h ? Math.Clamp(h, MinFloatingWidgetHeight, MaxFloatingWidgetHeight) : null);
+    }
+
+    public static void SaveFloatingWidgetSize(
+        double width,
+        double height,
+        ISettingsStore settings,
+        FloatingWidgetLayoutMode layout)
+    {
+        var widthKey = layout == FloatingWidgetLayoutMode.HorizontalStrip
+            ? StorageKeys.App.FloatingWidgetHorizontalWidth
+            : StorageKeys.App.FloatingWidgetWidth;
+        var heightKey = layout == FloatingWidgetLayoutMode.HorizontalStrip
+            ? StorageKeys.App.FloatingWidgetHorizontalHeight
+            : StorageKeys.App.FloatingWidgetHeight;
+
+        settings.SetDouble(widthKey, Math.Clamp(width, MinFloatingWidgetWidth, MaxFloatingWidgetWidth));
+        settings.SetDouble(heightKey, Math.Clamp(height, MinFloatingWidgetHeight, MaxFloatingWidgetHeight));
+    }
+
+    public static void RestoreFloatingWidgetPosition(
+        Window widget,
+        ISettingsStore settings,
+        FloatingWidgetLayoutMode layout = FloatingWidgetLayoutMode.VerticalStack,
+        double? fallbackWidth = null,
+        double? fallbackHeight = null)
+    {
+        var (savedWidth, savedHeight) = LoadFloatingWidgetSize(settings, layout);
+        var defaultWidth = fallbackWidth ?? DefaultFloatingWidgetWidth;
+        var defaultHeight = fallbackHeight ?? (layout == FloatingWidgetLayoutMode.HorizontalStrip
+            ? DefaultFloatingHorizontalHeight
+            : DefaultFloatingWidgetHeight);
+
+        widget.Width = Math.Clamp(savedWidth ?? defaultWidth, MinFloatingWidgetWidth, MaxFloatingWidgetWidth);
+        widget.Height = Math.Clamp(savedHeight ?? defaultHeight, MinFloatingWidgetHeight, MaxFloatingWidgetHeight);
 
         var savedLeft = settings.GetDouble(StorageKeys.App.FloatingWidgetLeft);
         var savedTop = settings.GetDouble(StorageKeys.App.FloatingWidgetTop);
@@ -256,12 +296,38 @@ public static class WindowBoundsPersistence
         {
             widget.Left = savedLeft.Value;
             widget.Top = savedTop.Value;
+            ClampFloatingWidgetToWorkArea(widget);
             return;
         }
 
         var work = SystemParameters.WorkArea;
-        widget.Left = work.Right - widget.Width - 16;
-        widget.Top = work.Bottom - widget.Height - 16;
+        widget.Left = Math.Max(work.Left + 6, work.Right - widget.Width - 16);
+        widget.Top = Math.Max(work.Top + 6, work.Bottom - widget.Height - 16);
+    }
+
+    public static void ClampFloatingWidgetToWorkArea(Window widget, double edgeMargin = 6)
+    {
+        var windowDpi = GetDpiScale(widget);
+        var width = widget.ActualWidth > 0 ? widget.ActualWidth : widget.Width;
+        var height = widget.ActualHeight > 0 ? widget.ActualHeight : widget.Height;
+        var centerPx = new System.Drawing.Point(
+            (int)Math.Round((widget.Left + width / 2.0) * windowDpi.X),
+            (int)Math.Round((widget.Top + height / 2.0) * windowDpi.Y));
+        var screen = Forms.Screen.FromPoint(centerPx);
+        var scale = GetDpiScaleForScreen(screen);
+        var dipWork = new LayoutRect(
+            screen.WorkingArea.Left / scale,
+            screen.WorkingArea.Top / scale,
+            screen.WorkingArea.Width / scale,
+            screen.WorkingArea.Height / scale);
+
+        var (clampedLeft, clampedTop) = ScreenPlacementMath.ClampDipRectOriginToWorkArea(
+            new LayoutRect(widget.Left, widget.Top, width, height),
+            dipWork,
+            edgeMargin);
+
+        widget.Left = clampedLeft;
+        widget.Top = clampedTop;
     }
 
     public static void SnapFloatingWidgetToScreenEdges(Window widget, double snapThreshold = 14, double edgeMargin = 6)
@@ -305,12 +371,14 @@ public static class WindowBoundsPersistence
         widget.Top = top;
     }
 
-    public static void SaveFloatingWidgetPosition(Window widget, ISettingsStore settings)
+    public static void SaveFloatingWidgetPosition(
+        Window widget,
+        ISettingsStore settings,
+        FloatingWidgetLayoutMode layout = FloatingWidgetLayoutMode.VerticalStack)
     {
         settings.SetDouble(StorageKeys.App.FloatingWidgetLeft, widget.Left);
         settings.SetDouble(StorageKeys.App.FloatingWidgetTop, widget.Top);
-        settings.SetDouble(StorageKeys.App.FloatingWidgetWidth, widget.Width);
-        settings.SetDouble(StorageKeys.App.FloatingWidgetHeight, widget.Height);
+        SaveFloatingWidgetSize(widget.Width, widget.Height, settings, layout);
     }
 
     public static double? LoadDockedWidgetWidth(ISettingsStore settings)

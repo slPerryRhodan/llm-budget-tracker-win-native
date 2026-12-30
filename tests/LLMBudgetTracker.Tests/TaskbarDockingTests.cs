@@ -21,6 +21,75 @@ public sealed class TaskbarDockingTests
     }
 
     [Fact]
+    public void FloatingLayoutAndStyleOptions_RoundTripStorageWithIndependentDefaults()
+    {
+        var store = new InMemorySettingsStore();
+
+        // Floating defaults differ from docked defaults: Row stack + Smoked glass pill.
+        Assert.Equal(FloatingWidgetLayoutMode.VerticalStack, FloatingWidgetLayoutModeExtensions.Load(store));
+        Assert.Equal(DockedWidgetVisualStyle.SmokedGlassPill, DockedWidgetVisualStyleExtensions.LoadFloating(store));
+        Assert.Equal("Row stack", FloatingWidgetLayoutMode.VerticalStack.Label());
+        Assert.Equal("Horizontal strip", FloatingWidgetLayoutMode.HorizontalStrip.Label());
+        Assert.Equal("Borderless blend", DockedWidgetVisualStyle.NativeTaskbarBlend.Label());
+        Assert.Equal("Smoked glass pill", DockedWidgetVisualStyle.SmokedGlassPill.Label());
+
+        // Saving floating preferences does not alter docked defaults.
+        FloatingWidgetLayoutMode.HorizontalStrip.Save(store);
+        DockedWidgetVisualStyle.NativeTaskbarBlend.SaveFloating(store);
+
+        Assert.Equal(FloatingWidgetLayoutMode.HorizontalStrip, FloatingWidgetLayoutModeExtensions.Load(store));
+        Assert.Equal(DockedWidgetVisualStyle.NativeTaskbarBlend, DockedWidgetVisualStyleExtensions.LoadFloating(store));
+        Assert.Equal(TaskbarWidgetLayoutMode.HorizontalStrip, TaskbarWidgetLayoutModeExtensions.Load(store));
+        Assert.Equal(DockedWidgetVisualStyle.NativeTaskbarBlend, DockedWidgetVisualStyleExtensions.Load(store));
+
+        // Reset App key list covers all new floating layout/style/size keys.
+        Assert.Contains(StorageKeys.App.FloatingWidgetLayout, StorageKeys.AllKeys);
+        Assert.Contains(StorageKeys.App.FloatingWidgetVisualStyle, StorageKeys.AllKeys);
+        Assert.Contains(StorageKeys.App.FloatingWidgetHorizontalWidth, StorageKeys.AllKeys);
+        Assert.Contains(StorageKeys.App.FloatingWidgetHorizontalHeight, StorageKeys.AllKeys);
+    }
+
+    [Fact]
+    public void BudgetViewModel_PersistsFloatingLayoutAndStyleIndependentlyOfDocked()
+    {
+        var settings = new InMemorySettingsStore();
+        var secrets = new InMemorySecretStore();
+        var encrypted = new InMemoryEncryptedStore();
+        using var net = new FakeNetworkMonitor(connected: true);
+        var lifecycle = new FakeLifecycleService();
+
+        var changedProps = new List<string>();
+        using (var vm = new BudgetViewModel(settings, secrets, encrypted, net, lifecycle, startTimerImmediately: false))
+        {
+            Assert.Equal(FloatingWidgetLayoutMode.VerticalStack, vm.FloatingWidgetLayout);
+            Assert.Equal(DockedWidgetVisualStyle.SmokedGlassPill, vm.FloatingWidgetStyle);
+            Assert.Equal(TaskbarWidgetLayoutMode.HorizontalStrip, vm.TaskbarWidgetLayout);
+            Assert.Equal(DockedWidgetVisualStyle.NativeTaskbarBlend, vm.DockedWidgetStyle);
+
+            vm.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName is not null) changedProps.Add(e.PropertyName);
+            };
+
+            vm.FloatingWidgetLayout = FloatingWidgetLayoutMode.HorizontalStrip;
+            vm.FloatingWidgetStyle = DockedWidgetVisualStyle.NativeTaskbarBlend;
+            vm.DockedWidgetStyle = DockedWidgetVisualStyle.SmokedGlassPill;
+            vm.TaskbarWidgetLayout = TaskbarWidgetLayoutMode.CompactStack;
+        }
+
+        Assert.Contains(nameof(BudgetViewModel.FloatingWidgetLayout), changedProps);
+        Assert.Contains(nameof(BudgetViewModel.FloatingWidgetStyle), changedProps);
+
+        using (var reloaded = new BudgetViewModel(settings, secrets, encrypted, net, lifecycle, startTimerImmediately: false))
+        {
+            Assert.Equal(FloatingWidgetLayoutMode.HorizontalStrip, reloaded.FloatingWidgetLayout);
+            Assert.Equal(DockedWidgetVisualStyle.NativeTaskbarBlend, reloaded.FloatingWidgetStyle);
+            Assert.Equal(TaskbarWidgetLayoutMode.CompactStack, reloaded.TaskbarWidgetLayout);
+            Assert.Equal(DockedWidgetVisualStyle.SmokedGlassPill, reloaded.DockedWidgetStyle);
+        }
+    }
+
+    [Fact]
     public void ComputeVerticalFit_CentersCleanlyInsideWin11AndWin10Taskbars()
     {
         var win11Taskbar = new LayoutRect(0, 1032, 1920, 48);

@@ -3,6 +3,15 @@ using LLMBudgetTracker.Core.Services;
 namespace LLMBudgetTracker.Core.Models;
 
 /// <summary>
+/// Controls how multiple metrics are arranged while the widget is in free-floating window mode.
+/// </summary>
+public enum FloatingWidgetLayoutMode
+{
+    VerticalStack,
+    HorizontalStrip
+}
+
+/// <summary>
 /// Controls how multiple metrics are arranged while the widget is docked inside the taskbar.
 /// </summary>
 public enum TaskbarWidgetLayoutMode
@@ -12,12 +21,42 @@ public enum TaskbarWidgetLayoutMode
 }
 
 /// <summary>
-/// Controls the visual container style while the widget is docked inside the taskbar.
+/// Controls the visual container style for the progress bar widget (floating or docked).
 /// </summary>
 public enum DockedWidgetVisualStyle
 {
     NativeTaskbarBlend,
     SmokedGlassPill
+}
+
+public static class FloatingWidgetLayoutModeExtensions
+{
+    public static string ToStorageValue(this FloatingWidgetLayoutMode mode) => mode switch
+    {
+        FloatingWidgetLayoutMode.HorizontalStrip => "horizontalStrip",
+        FloatingWidgetLayoutMode.VerticalStack => "verticalStack",
+        _ => "verticalStack"
+    };
+
+    public static string Label(this FloatingWidgetLayoutMode mode) => mode switch
+    {
+        FloatingWidgetLayoutMode.HorizontalStrip => "Horizontal strip",
+        FloatingWidgetLayoutMode.VerticalStack => "Row stack",
+        _ => "Row stack"
+    };
+
+    public static FloatingWidgetLayoutMode Parse(string? storedValue) => storedValue switch
+    {
+        "horizontalStrip" => FloatingWidgetLayoutMode.HorizontalStrip,
+        "verticalStack" => FloatingWidgetLayoutMode.VerticalStack,
+        _ => FloatingWidgetLayoutMode.VerticalStack
+    };
+
+    public static FloatingWidgetLayoutMode Load(ISettingsStore store) =>
+        Parse(store.GetString(StorageKeys.App.FloatingWidgetLayout));
+
+    public static void Save(this FloatingWidgetLayoutMode mode, ISettingsStore store) =>
+        store.SetString(StorageKeys.App.FloatingWidgetLayout, mode.ToStorageValue());
 }
 
 public static class TaskbarWidgetLayoutModeExtensions
@@ -61,23 +100,31 @@ public static class DockedWidgetVisualStyleExtensions
 
     public static string Label(this DockedWidgetVisualStyle style) => style switch
     {
-        DockedWidgetVisualStyle.NativeTaskbarBlend => "Native taskbar blend",
+        DockedWidgetVisualStyle.NativeTaskbarBlend => "Borderless blend",
         DockedWidgetVisualStyle.SmokedGlassPill => "Smoked glass pill",
-        _ => "Native taskbar blend"
+        _ => "Borderless blend"
     };
 
-    public static DockedWidgetVisualStyle Parse(string? storedValue) => storedValue switch
+    public static DockedWidgetVisualStyle Parse(
+        string? storedValue,
+        DockedWidgetVisualStyle defaultStyle = DockedWidgetVisualStyle.NativeTaskbarBlend) => storedValue switch
     {
         "smokedGlass" => DockedWidgetVisualStyle.SmokedGlassPill,
         "nativeBlend" => DockedWidgetVisualStyle.NativeTaskbarBlend,
-        _ => DockedWidgetVisualStyle.NativeTaskbarBlend
+        _ => defaultStyle
     };
 
     public static DockedWidgetVisualStyle Load(ISettingsStore store) =>
-        Parse(store.GetString(StorageKeys.App.FloatingWidgetDockedStyle));
+        Parse(store.GetString(StorageKeys.App.FloatingWidgetDockedStyle), DockedWidgetVisualStyle.NativeTaskbarBlend);
 
     public static void Save(this DockedWidgetVisualStyle style, ISettingsStore store) =>
         store.SetString(StorageKeys.App.FloatingWidgetDockedStyle, style.ToStorageValue());
+
+    public static DockedWidgetVisualStyle LoadFloating(ISettingsStore store) =>
+        Parse(store.GetString(StorageKeys.App.FloatingWidgetVisualStyle), DockedWidgetVisualStyle.SmokedGlassPill);
+
+    public static void SaveFloating(this DockedWidgetVisualStyle style, ISettingsStore store) =>
+        store.SetString(StorageKeys.App.FloatingWidgetVisualStyle, style.ToStorageValue());
 }
 
 /// <summary>

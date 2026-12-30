@@ -204,6 +204,18 @@ public sealed class BudgetViewModel : ObservableObject, IDisposable
         set => Shell.FloatingWidgetTaskbarLocked = value;
     }
 
+    public FloatingWidgetLayoutMode FloatingWidgetLayout
+    {
+        get => Shell.FloatingWidgetLayout;
+        set => Shell.FloatingWidgetLayout = value;
+    }
+
+    public DockedWidgetVisualStyle FloatingWidgetStyle
+    {
+        get => Shell.FloatingWidgetStyle;
+        set => Shell.FloatingWidgetStyle = value;
+    }
+
     public TaskbarWidgetLayoutMode TaskbarWidgetLayout
     {
         get => Shell.TaskbarWidgetLayout;

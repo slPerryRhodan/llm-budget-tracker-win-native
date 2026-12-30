@@ -41,11 +41,18 @@ public static class WidgetLayoutFactory
     private static readonly IWidgetLayoutRenderer CompactStack = new CompactStackWidgetLayout();
     private static readonly IWidgetLayoutRenderer VerticalStack = new VerticalStackWidgetLayout();
 
-    public static IWidgetLayoutRenderer Resolve(bool isDocked, TaskbarWidgetLayoutMode dockedLayoutMode)
+    public static IWidgetLayoutRenderer Resolve(
+        bool isDocked,
+        TaskbarWidgetLayoutMode dockedLayoutMode,
+        FloatingWidgetLayoutMode floatingLayoutMode = FloatingWidgetLayoutMode.VerticalStack)
     {
         if (!isDocked)
         {
-            return VerticalStack;
+            return floatingLayoutMode switch
+            {
+                FloatingWidgetLayoutMode.HorizontalStrip => HorizontalStrip,
+                _ => VerticalStack
+            };
         }
 
         return dockedLayoutMode switch
@@ -54,6 +61,9 @@ public static class WidgetLayoutFactory
             _ => HorizontalStrip
         };
     }
+
+    public static double MeasureHorizontalStripWidth(IReadOnlyList<FloatingWidgetRow> rows, MenuBarIconStyle iconStyle) =>
+        HorizontalStrip.MeasurePreferredDockedWidth(rows, taskbarHeightDip: 28.0, iconStyle);
 }
 
 /// <summary>
@@ -69,7 +79,7 @@ public sealed class HorizontalStripWidgetLayout : IWidgetLayoutRenderer
         var perCell = count == 1
             ? (iconStyle is MenuBarIconStyle.Ring ? 116.0 : 108.0)
             : (iconStyle is MenuBarIconStyle.Ring ? 98.0 : 88.0);
-        return Math.Clamp(count * perCell + (count - 1) * CellGap + 6.0, 96.0, 560.0);
+        return Math.Clamp(count * perCell + (count - 1) * CellGap + 6.0, 96.0, 680.0);
     }
 
     public UIElement BuildContent(WidgetRenderContext ctx)

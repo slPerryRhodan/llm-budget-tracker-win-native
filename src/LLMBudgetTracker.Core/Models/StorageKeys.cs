@@ -16,7 +16,11 @@ public static class StorageKeys
         public const string FloatingWidgetTop = "floatingWidget.top";
         public const string FloatingWidgetWidth = "floatingWidget.width";
         public const string FloatingWidgetHeight = "floatingWidget.height";
+        public const string FloatingWidgetHorizontalWidth = "floatingWidget.horizontalWidth";
+        public const string FloatingWidgetHorizontalHeight = "floatingWidget.horizontalHeight";
         public const string FloatingWidgetOpacity = "floatingWidget.opacity";
+        public const string FloatingWidgetLayout = "floatingWidget.layout";
+        public const string FloatingWidgetVisualStyle = "floatingWidget.visualStyle";
         public const string FloatingWidgetDockedToTaskbar = "floatingWidget.dockedToTaskbar";
         public const string FloatingWidgetTaskbarLocked = "floatingWidget.taskbarLocked";
         public const string FloatingWidgetTaskbarLayout = "floatingWidget.taskbarLayout";
@@ -95,7 +99,9 @@ public static class StorageKeys
         App.EndpointUrl, App.UpdateIntervalMinutes, App.DisplayMode, App.IconStyle,
         App.FloatingWidgetEnabled, App.FloatingWidgetTopmost,
         App.FloatingWidgetLeft, App.FloatingWidgetTop, App.FloatingWidgetWidth,
-        App.FloatingWidgetHeight, App.FloatingWidgetOpacity,
+        App.FloatingWidgetHeight, App.FloatingWidgetHorizontalWidth,
+        App.FloatingWidgetHorizontalHeight, App.FloatingWidgetOpacity,
+        App.FloatingWidgetLayout, App.FloatingWidgetVisualStyle,
         App.FloatingWidgetDockedToTaskbar, App.FloatingWidgetTaskbarLocked,
         App.FloatingWidgetTaskbarLayout, App.FloatingWidgetDockedStyle,
         App.FloatingWidgetTaskbarOffsetX, App.FloatingWidgetTaskbarMonitor,

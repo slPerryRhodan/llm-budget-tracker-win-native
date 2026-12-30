@@ -117,6 +117,8 @@ public partial class SettingsWindow : Window
             nameof(BudgetViewModel.FloatingWidgetEnabled) or
             nameof(BudgetViewModel.FloatingWidgetDockedToTaskbar) or
             nameof(BudgetViewModel.FloatingWidgetTaskbarLocked) or
+            nameof(BudgetViewModel.FloatingWidgetLayout) or
+            nameof(BudgetViewModel.FloatingWidgetStyle) or
             nameof(BudgetViewModel.TaskbarWidgetLayout) or
             nameof(BudgetViewModel.DockedWidgetStyle) or
             nameof(BudgetViewModel.IconStyle) or
@@ -233,6 +235,10 @@ public partial class SettingsWindow : Window
             .FirstOrDefault(o => o.Value == _viewModel.TaskbarWidgetLayout);
         DockedStyleCombo.SelectedItem = ((IList<EnumOption<DockedWidgetVisualStyle>>)DockedStyleCombo.ItemsSource)
             .FirstOrDefault(o => o.Value == _viewModel.DockedWidgetStyle);
+        FloatingLayoutCombo.SelectedItem = ((IList<EnumOption<FloatingWidgetLayoutMode>>)FloatingLayoutCombo.ItemsSource)
+            .FirstOrDefault(o => o.Value == _viewModel.FloatingWidgetLayout);
+        FloatingStyleCombo.SelectedItem = ((IList<EnumOption<DockedWidgetVisualStyle>>)FloatingStyleCombo.ItemsSource)
+            .FirstOrDefault(o => o.Value == _viewModel.FloatingWidgetStyle);
         FloatingWidgetTopmostCheckBox.IsChecked = _viewModel.FloatingWidgetTopmost;
         DisplayModeCombo.SelectedItem = ((IList<EnumOption<MenuBarDisplayMode>>)DisplayModeCombo.ItemsSource)
             .FirstOrDefault(o => o.Value == _viewModel.DisplayMode);
@@ -283,6 +289,16 @@ public partial class SettingsWindow : Window
             .Select(s => new EnumOption<DockedWidgetVisualStyle>(s, s.Label()))
             .ToList();
         DockedStyleCombo.DisplayMemberPath = nameof(EnumOption<DockedWidgetVisualStyle>.Label);
+
+        FloatingLayoutCombo.ItemsSource = Enum.GetValues<FloatingWidgetLayoutMode>()
+            .Select(m => new EnumOption<FloatingWidgetLayoutMode>(m, m.Label()))
+            .ToList();
+        FloatingLayoutCombo.DisplayMemberPath = nameof(EnumOption<FloatingWidgetLayoutMode>.Label);
+
+        FloatingStyleCombo.ItemsSource = Enum.GetValues<DockedWidgetVisualStyle>()
+            .Select(s => new EnumOption<DockedWidgetVisualStyle>(s, s.Label()))
+            .ToList();
+        FloatingStyleCombo.DisplayMemberPath = nameof(EnumOption<DockedWidgetVisualStyle>.Label);
 
         _suppressEvents = false;
     }
@@ -616,6 +632,22 @@ public partial class SettingsWindow : Window
         if (DockedStyleCombo.SelectedItem is EnumOption<DockedWidgetVisualStyle> style)
         {
             _viewModel.DockedWidgetStyle = style.Value;
+        }
+
+        UpdateDisplayRowVisibility();
+    }
+
+    private void OnFloatingOptionsChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressEvents) return;
+        if (FloatingLayoutCombo.SelectedItem is EnumOption<FloatingWidgetLayoutMode> layout)
+        {
+            _viewModel.FloatingWidgetLayout = layout.Value;
+        }
+
+        if (FloatingStyleCombo.SelectedItem is EnumOption<DockedWidgetVisualStyle> style)
+        {
+            _viewModel.FloatingWidgetStyle = style.Value;
         }
 
         UpdateDisplayRowVisibility();

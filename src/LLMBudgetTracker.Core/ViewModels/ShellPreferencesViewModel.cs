@@ -21,6 +21,8 @@ public sealed class ShellPreferencesViewModel : ObservableObject
     private double _floatingWidgetOpacity;
     private bool _floatingWidgetDockedToTaskbar;
     private bool _floatingWidgetTaskbarLocked;
+    private FloatingWidgetLayoutMode _floatingWidgetLayout;
+    private DockedWidgetVisualStyle _floatingWidgetStyle;
     private TaskbarWidgetLayoutMode _taskbarWidgetLayout;
     private DockedWidgetVisualStyle _dockedWidgetStyle;
     private ProviderKind _activeProviderTab;
@@ -38,6 +40,8 @@ public sealed class ShellPreferencesViewModel : ObservableObject
         _floatingWidgetOpacity = Math.Clamp(_settings.GetDouble(StorageKeys.App.FloatingWidgetOpacity) ?? 0.80, 0.0, 1.0);
         _floatingWidgetDockedToTaskbar = _settings.GetBool(StorageKeys.App.FloatingWidgetDockedToTaskbar) ?? false;
         _floatingWidgetTaskbarLocked = _settings.GetBool(StorageKeys.App.FloatingWidgetTaskbarLocked) ?? false;
+        _floatingWidgetLayout = FloatingWidgetLayoutModeExtensions.Load(_settings);
+        _floatingWidgetStyle = DockedWidgetVisualStyleExtensions.LoadFloating(_settings);
         _taskbarWidgetLayout = TaskbarWidgetLayoutModeExtensions.Load(_settings);
         _dockedWidgetStyle = DockedWidgetVisualStyleExtensions.Load(_settings);
         _activeProviderTab = ProviderKindExtensions.Parse(_settings.GetString(StorageKeys.App.ActiveProviderTab));
@@ -157,6 +161,30 @@ public sealed class ShellPreferencesViewModel : ObservableObject
             if (SetProperty(ref _floatingWidgetTaskbarLocked, value))
             {
                 _settings.SetBool(StorageKeys.App.FloatingWidgetTaskbarLocked, value);
+            }
+        }
+    }
+
+    public FloatingWidgetLayoutMode FloatingWidgetLayout
+    {
+        get => _floatingWidgetLayout;
+        set
+        {
+            if (SetProperty(ref _floatingWidgetLayout, value))
+            {
+                value.Save(_settings);
+            }
+        }
+    }
+
+    public DockedWidgetVisualStyle FloatingWidgetStyle
+    {
+        get => _floatingWidgetStyle;
+        set
+        {
+            if (SetProperty(ref _floatingWidgetStyle, value))
+            {
+                value.SaveFloating(_settings);
             }
         }
     }
